@@ -1337,3 +1337,529 @@ theorem cnf_reduction_dag (ps : List Pattern) (n : Nat)
 
 #print axioms cnf_reduction_dag
 end BCD
+
+namespace BCD
+namespace OneSided
+
+/-- All types in the reduction use just one atom. The two bit labels
+    are incomparable, but both are subtypes of the wildcard atom. -/
+def base : Ty := .atom 0
+def label (b : Bool) : Ty :=
+  base ∩ (if b then (base ⇒ base) ⇒ base else base ⇒ base)
+
+theorem label_base (b : Bool) : Sub (label b) base := by
+  exact .meetL _ _
+
+theorem base_not_arr (d : Ty) : ¬ Sub base (d ⇒ base) := by
+  intro h
+  obtain ⟨p,hp,hm⟩ := sub_covers h ⟨[d],0⟩ (by simp [paths, base, Path.prepend])
+  simp [paths, base] at hp
+  subst p
+  cases hm.1
+
+theorem arr_not_base (d : Ty) : ¬ Sub (d ⇒ base) base := by
+  intro h
+  obtain ⟨p,hp,hm⟩ := sub_covers h ⟨[],0⟩ (by simp [paths, base])
+  simp [paths, base, Path.prepend] at hp
+  subst p
+  cases hm.1
+
+theorem label_sub_label (a b : Bool) : Sub (label a) (label b) ↔ a = b := by
+  cases a <;> cases b
+  · simp; exact .refl _
+  · simp
+    intro h
+    have hc := sub_covers h
+    obtain ⟨p,hp,hm⟩ := hc ⟨[base ⇒ base],0⟩ (by simp [label, paths, base, Path.prepend])
+    simp [label, paths, base, Path.prepend] at hp
+    rcases hp with rfl | rfl
+    · cases hm.1
+    · cases hm.1 with
+      | cons hd _ => exact arr_not_base _ hd
+  · simp
+    intro h
+    have hc := sub_covers h
+    obtain ⟨p,hp,hm⟩ := hc ⟨[base],0⟩ (by simp [label, paths, base, Path.prepend])
+    simp [label, paths, base, Path.prepend] at hp
+    rcases hp with rfl | rfl
+    · cases hm.1
+    · cases hm.1 with
+      | cons hd _ => exact base_not_arr _ hd
+  · simp; exact .refl _
+
+def wild : Option Bool → Ty
+  | none => base
+  | some b => label b
+
+theorem label_sub_wild (b : Bool) (p : Option Bool) :
+    Sub (label b) (wild p) ↔ p = none ∨ p = some b := by
+  cases p with
+  | none => simp [wild, label_base]
+  | some a => simp [wild, label_sub_label, eq_comm]
+
+def patPath (p : Pattern) : Path := ⟨p.map wild, 0⟩
+def bitPath (w : List Bool) : Path := ⟨w.map label, 0⟩
+
+theorem match_pattern (p : Pattern) (w : List Bool) :
+    DomainsLE (p.map wild) (w.map label) ↔ Fits p w := by
+  induction p generalizing w with
+  | nil =>
+    cases w with
+    | nil => exact ⟨fun _ => trivial, fun _ => .nil⟩
+    | cons b bs => constructor <;> intro h <;> cases h
+  | cons a as ih =>
+    cases w with
+    | nil => constructor <;> intro h <;> cases h
+    | cons b bs =>
+      constructor
+      · intro h
+        cases h with
+        | cons h₁ h₂ => exact ⟨(label_sub_wild _ _).mp h₁, (ih _).mp h₂⟩
+      · intro h
+        exact .cons ((label_sub_wild _ _).mpr h.1) ((ih _).mpr h.2)
+
+theorem pat_match_bit (p : Pattern) (w : List Bool) :
+    PathLE (patPath p) (bitPath w) ↔ Fits p w := by
+  simp [patPath, bitPath, PathLE, match_pattern]
+
+/-- The source has no sharing: each clause is one arrow chain. -/
+def clauseTy (p : Pattern) : Ty := chain (p.map wild) base
+
+def source : List Pattern → Ty
+  | [] => base
+  | p :: ps => clauseTy p ∩ source ps
+
+theorem paths_clause (p : Pattern) : paths (clauseTy p) = [patPath p] := by
+  induction p with
+  | nil => rfl
+  | cons a as ih =>
+    change paths (wild a ⇒ clauseTy as) = _
+    rw [paths, ih]
+    rfl
+
+theorem source_match (ps : List Pattern) (w : List Bool) (hw : w ≠ []) :
+    (∃ p ∈ paths (source ps), PathLE p (bitPath w)) ↔
+    ∃ pat ∈ ps, Fits pat w := by
+  induction ps with
+  | nil =>
+    constructor
+    · rintro ⟨p,hp,hm⟩
+      simp [source, paths, base] at hp
+      subst p
+      have hd := hm.1
+      cases w with
+      | nil => contradiction
+      | cons b bs => cases hd
+    · simp
+  | cons a as ih =>
+    constructor
+    · rintro ⟨p,hp,hm⟩
+      rcases List.mem_append.mp hp with h | h
+      · rw [paths_clause] at h
+        have he : p = patPath a := List.mem_singleton.mp h
+        subst p
+        exact ⟨a, by simp, (pat_match_bit _ _).mp hm⟩
+      · obtain ⟨q,hq,hf⟩ := ih.mp ⟨p,h,hm⟩
+        exact ⟨q, by simp [hq], hf⟩
+    · rintro ⟨q,hq,hf⟩
+      rcases List.mem_cons.mp hq with rfl | hq
+      · exact ⟨patPath q, List.mem_append_left _ (by simp [paths_clause]), (pat_match_bit _ _).mpr hf⟩
+      · obtain ⟨p,hp,hm⟩ := ih.mpr ⟨q,hq,hf⟩
+        exact ⟨p,List.mem_append_right _ hp,hm⟩
+
+/-- An exponentially branching target whose shared representation is linear. -/
+def target : Nat → Ty
+  | 0 => base
+  | n+1 => (label false ⇒ target n) ∩ (label true ⇒ target n)
+
+theorem paths_target (n : Nat) :
+    paths (target n) = (words (List.replicate n none)).map bitPath := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    simp only [target, paths, ih, List.replicate_succ, words, List.map_append, List.map_map]
+    rfl
+
+theorem coverage (ps : List Pattern) (n : Nat) (hn : 0 < n) :
+    Sub (source ps) (target n) ↔
+    ∀ w : List Bool, w.length = n → ∃ p ∈ ps, Fits p w := by
+  rw [sub_iff_covers]
+  unfold Covers
+  rw [paths_target]
+  constructor
+  · intro h w hw
+    have hw' := (words_fits _ _).mpr ((fits_all _ _).mpr hw)
+    exact (source_match ps w (by intro e; simp [e] at hw; omega)).mp
+      (h _ (List.mem_map.mpr ⟨w,hw',rfl⟩))
+  · intro h q hq
+    obtain ⟨w,hw,rfl⟩ := List.mem_map.mp hq
+    have hlen := (fits_all _ _).mp ((words_fits _ _).mp hw)
+    exact (source_match ps w (by intro e; simp [e] at hlen; omega)).mpr (h w hlen)
+
+/-- UNSAT reduces to subtyping with only the right input compressed. -/
+theorem cnf_reduction (ps : List Pattern) (n : Nat) (hn : 0 < n)
+    (wf : ∀ p ∈ ps, p.length = n) :
+    Sub (source ps) (target n) ↔ CNFUnsat ps n := by
+  rw [coverage _ _ hn]
+  classical
+  constructor
+  · intro h w hw hall
+    obtain ⟨p,hp,hf⟩ := h w hw
+    exact ((fits_iff_falsifies p w ((wf p hp).trans hw.symm)).mp hf) (hall p hp)
+  · intro h w hw
+    apply Classical.byContradiction
+    intro no
+    apply h w hw
+    intro p hp
+    apply Classical.byContradiction
+    intro hs
+    apply no
+    exact ⟨p,hp,(fits_iff_falsifies p w ((wf p hp).trans hw.symm)).mpr hs⟩
+
+theorem reverse_arrow (s t : Ty) :
+    Sub (t ⇒ base) (s ⇒ base) ↔ Sub s t := by
+  constructor
+  · intro h
+    obtain ⟨p,hp,hm⟩ := sub_covers h ⟨[s],0⟩ (by simp [paths, base, Path.prepend])
+    simp [paths, base, Path.prepend] at hp
+    subst p
+    cases hm.1 with
+    | cons hd _ => exact hd
+  · intro h
+    exact .arr h (.refl _)
+
+/-- UNSAT also reduces to subtyping with only the left input compressed. -/
+theorem cnf_reduction_left (ps : List Pattern) (n : Nat) (hn : 0 < n)
+    (wf : ∀ p ∈ ps, p.length = n) :
+    Sub (target n ⇒ base) (source ps ⇒ base) ↔ CNFUnsat ps n := by
+  rw [reverse_arrow, cnf_reduction _ _ hn wf]
+
+def treeSize : Ty → Nat
+  | .atom _ | .top => 1
+  | .arr a b | .meet a b => 1 + treeSize a + treeSize b
+
+theorem wild_size (a : Option Bool) : treeSize (wild a) ≤ 7 := by
+  cases a with
+  | none => decide
+  | some b => cases b <;> decide
+
+theorem clause_size (p : Pattern) : treeSize (clauseTy p) ≤ 8*p.length+1 := by
+  induction p with
+  | nil => decide
+  | cons a as ih =>
+    change 1 + treeSize (wild a) + treeSize (clauseTy as) ≤ 8*(as.length+1)+1
+    have := wild_size a
+    omega
+
+theorem source_size (ps : List Pattern) (n : Nat)
+    (wf : ∀ p ∈ ps, p.length = n) : treeSize (source ps) ≤ 1 + ps.length * (8*n+2) := by
+  induction ps with
+  | nil => simp [source, base, treeSize]
+  | cons p ps ih =>
+    have h₁ := clause_size p
+    rw [wf p (by simp)] at h₁
+    have h₂ := ih (fun p hp => wf p (by simp [hp]))
+    change 1 + treeSize (clauseTy p) + treeSize (source ps) ≤ 1 + (ps.length+1)*(8*n+2)
+    rw [Nat.add_mul]
+    omega
+
+def targetStep : List Instr :=
+  [.atom 0, .arr 0 0, .meet 1 0, .arr 1 2, .meet 3 0, .arr 2 5, .arr 1 6, .meet 1 0]
+
+def targetCode : Nat → List Instr
+  | 0 => [.atom 0]
+  | n+1 => targetCode n ++ targetStep
+
+theorem target_code_size (n : Nat) : (targetCode n).length = 8*n+1 := by
+  induction n with
+  | zero => rfl
+  | succ n ih => simp [targetCode, targetStep, ih]; omega
+
+theorem target_code_valid (n : Nat) : CodeValid (targetCode n) 0 := by
+  induction n with
+  | zero => simp [targetCode, CodeValid, Instr.valid]
+  | succ n ih =>
+    rw [targetCode, codeValid_append]
+    refine ⟨ih, ?_⟩
+    rw [target_code_size]
+    simp [targetStep, CodeValid, Instr.valid] <;> omega
+
+theorem target_code_eval (n : Nat) (st : List Ty) :
+    ∃ tail, exec (targetCode n) st = target n :: tail := by
+  induction n with
+  | zero => exact ⟨st,rfl⟩
+  | succ n ih =>
+    obtain ⟨tail, ht⟩ := ih
+    rw [targetCode, exec_append, ht]
+    exact ⟨(label true ⇒ target n) :: (label false ⇒ target n) ::
+      label true :: ((base ⇒ base) ⇒ base) :: label false :: (base ⇒ base) ::
+      base :: target n :: tail, rfl⟩
+
+theorem target_dag (n : Nat) :
+    ∃ N : Nat, ∃ g : DAG N, ∃ r : Fin N,
+      N = 8*n+1 ∧ g.unfold r = target n := by
+  let c := targetCode n
+  have hpos : 0 < c.length := by dsimp [c]; rw [target_code_size]; omega
+  let g := Code.dag c (target_code_valid n)
+  refine ⟨c.length, g, Code.root c hpos, target_code_size n, ?_⟩
+  rw [Code.dag_root]
+  obtain ⟨tail, h⟩ := target_code_eval n []
+  change (exec (targetCode n) []).headD Ty.top = _
+  rw [h]
+  rfl
+
+#print axioms cnf_reduction
+#print axioms cnf_reduction_left
+#print axioms source_size
+#print axioms target_dag
+
+end OneSided
+end BCD
+
+namespace BCD
+namespace AtomicResult
+
+/-- A fragment in which every arrow has the same atomic codomain. -/
+def p : Ty := .atom 0
+def F (x : Ty) : Ty := x ⇒ p
+
+theorem F_contra (x y : Ty) : Sub (F x) (F y) ↔ Sub y x :=
+  OneSided.reverse_arrow y x
+
+theorem FF_cov (x y : Ty) : Sub (F (F x)) (F (F y)) ↔ Sub x y := by
+  rw [F_contra, F_contra]
+
+theorem meet_F (x y z : Ty) :
+    Sub (F x ∩ F y) (F z) ↔ Sub z x ∨ Sub z y := by
+  constructor
+  · intro h
+    obtain ⟨q,hq,hm⟩ := sub_covers h ⟨[z],0⟩ (by simp [F,p,paths,Path.prepend])
+    simp [F,p,paths,Path.prepend] at hq
+    rcases hq with rfl | rfl
+    · cases hm.1 with
+      | cons hd _ => exact Or.inl hd
+    · cases hm.1 with
+      | cons hd _ => exact Or.inr hd
+  · rintro (hx | hy)
+    · exact .trans (.meetL _ _) ((F_contra _ _).mpr hx)
+    · exact .trans (.meetR _ _) ((F_contra _ _).mpr hy)
+
+theorem sub_meet (x y z : Ty) : Sub x (y ∩ z) ↔ Sub x y ∧ Sub x z := by
+  exact ⟨fun h => ⟨.trans h (.meetL _ _), .trans h (.meetR _ _)⟩,
+    fun h => .meetI h.1 h.2⟩
+
+def query : Nat → Ty
+  | 0 => p
+  | n+1 => F (F (query n))
+
+def constTy (b : Bool) : Ty := if b then p else F p
+
+theorem const_correct (b : Bool) : Sub (query 0) (constTy b) ↔ b = true := by
+  cases b
+  · simp [query, constTy, F, p]
+    exact OneSided.base_not_arr _
+  · simp [query, constTy]; exact .refl _
+
+def liftTy (x : Ty) : Ty := F (F x)
+def andTy (x y : Ty) : Ty := F (F x) ∩ F (F y)
+def orTy (x y : Ty) : Ty := F (F x ∩ F y)
+
+theorem lift_correct (d : Nat) (x : Ty) :
+    Sub (query (d+1)) (liftTy x) ↔ Sub (query d) x := FF_cov _ _
+
+theorem and_correct (d : Nat) (x y : Ty) :
+    Sub (query (d+1)) (andTy x y) ↔ Sub (query d) x ∧ Sub (query d) y := by
+  simp [query, andTy, sub_meet, FF_cov]
+
+theorem or_correct (d : Nat) (x y : Ty) :
+    Sub (query (d+1)) (orTy x y) ↔ Sub (query d) x ∨ Sub (query d) y := by
+  simp [query, orTy, F_contra, meet_F]
+
+/-- A layered monotone Boolean circuit, with arbitrary sharing of gates
+    from the preceding layer. The indices encode exactly the wire endpoints. -/
+inductive Gate (m : Nat) where
+  | copy : Fin m → Gate m
+  | and : Fin m → Fin m → Gate m
+  | or : Fin m → Fin m → Gate m
+
+inductive Circuit : Nat → Nat → Type where
+  | inputs (m : Nat) : (Fin m → Bool) → Circuit 0 m
+  | layer (prev : Circuit d m) (w : Fin n → Gate m) : Circuit (d+1) n
+
+def Circuit.eval : Circuit d n → Fin n → Bool
+  | .inputs _ v, i => v i
+  | .layer prev w, i =>
+    match w i with
+    | .copy a => prev.eval a
+    | .and a b => prev.eval a && prev.eval b
+    | .or a b => prev.eval a || prev.eval b
+
+def Circuit.encode : Circuit d n → Fin n → Ty
+  | .inputs _ v, i => constTy (v i)
+  | .layer prev w, i =>
+    match w i with
+    | .copy a => liftTy (prev.encode a)
+    | .and a b => andTy (prev.encode a) (prev.encode b)
+    | .or a b => orTy (prev.encode a) (prev.encode b)
+
+theorem Circuit.correct (c : Circuit d n) (i : Fin n) :
+    Sub (query d) (c.encode i) ↔ c.eval i = true := by
+  induction c with
+  | inputs m v => exact const_correct _
+  | layer prev w ih =>
+    simp only [Circuit.encode, Circuit.eval]
+    cases w i with
+    | copy a => rw [lift_correct, ih]
+    | and a b => rw [and_correct, ih, ih, Bool.and_eq_true]
+    | or a b => rw [or_correct, ih, ih, Bool.or_eq_true]
+
+#print axioms Circuit.correct
+end AtomicResult
+end BCD
+
+namespace BCD
+namespace AtomicResult
+
+/-- Perfect alternating Boolean trees: the parity determines the gate.
+    The two leaf encodings have equal size and differ only at the root. -/
+inductive AltTree : Nat → Type where
+  | leaf : Bool → AltTree 0
+  | node : AltTree d → AltTree d → AltTree (d+1)
+
+def AltTree.eval : AltTree d → Bool
+  | .leaf b => b
+  | @AltTree.node d a b =>
+    if d % 2 = 0 then a.eval || b.eval else a.eval && b.eval
+
+def AltTree.encode : AltTree d → Ty
+  | .leaf b => if b then p ∩ p else F p
+  | .node a b => F a.encode ∩ F b.encode
+
+def altQuery : Nat → Ty
+  | 0 => p
+  | d+1 => F (altQuery d)
+
+def altJudgment (d : Nat) (x : Ty) : Prop :=
+  if d % 2 = 0 then Sub (altQuery d) x else Sub x (altQuery d)
+
+theorem AltTree.correct (t : AltTree d) : altJudgment d t.encode ↔ t.eval = true := by
+  induction t with
+  | leaf b =>
+    cases b
+    · simp [altJudgment, AltTree.encode, AltTree.eval, altQuery, F, p]
+      exact OneSided.base_not_arr _
+    · simp [altJudgment, AltTree.encode, AltTree.eval, altQuery, sub_meet]
+      exact .refl _
+  | @node d a b ha hb =>
+    have hflip : (d+1)%2 = 0 ↔ ¬ d%2 = 0 := by omega
+    by_cases hp : d%2 = 0
+    · simp [altJudgment, hp] at ha hb
+      have hn : ¬ (d+1)%2 = 0 := by omega
+      simp [altJudgment, hp, hn, AltTree.encode, AltTree.eval, altQuery, meet_F, ha, hb]
+    · simp [altJudgment, hp] at ha hb
+      have hn : (d+1)%2 = 0 := by omega
+      simp [altJudgment, hp, hn, AltTree.encode, AltTree.eval, altQuery, sub_meet, F_contra, ha, hb]
+
+#print axioms AltTree.correct
+end AtomicResult
+end BCD
+
+namespace BCD
+namespace HeavyPath
+
+/-- Abstract schedule for a dependency tree after heavy-child selection.
+    Numbering is bottom-up. The light-depth budget decreases strictly
+    across a light edge and does not increase along a heavy edge. -/
+structure Schedule (N : Nat) where
+  heavy : Fin N → Option (Fin N)
+  light : Fin N → Fin N → Prop
+  budget : Fin N → Nat
+  heavy_lt : ∀ v w, heavy v = some w → w.val < v.val
+  heavy_budget : ∀ v w, heavy v = some w → budget w ≤ budget v
+  light_budget : ∀ v w, light v w → budget w < budget v
+  gate : Fin N → Bool → (Fin N → Bool) → Bool
+  local_congr : ∀ v b a c, (∀ w, light v w → a w = c w) →
+    gate v b a = gate v b c
+
+def heavyInput (s : Schedule N) (values : Fin N → Bool) (v : Fin N) : Bool :=
+  match s.heavy v with
+  | none => false
+  | some w => values w
+
+/-- One evaluation round holds the old light inputs fixed and composes
+    the unary functions along all heavy chains. -/
+def round (s : Schedule N) (old : Fin N → Bool) (v : Fin N) : Bool :=
+  s.gate v (match _hv : s.heavy v with
+    | none => false
+    | some w => round s old w) old
+termination_by v.val
+decreasing_by exact s.heavy_lt v w _hv
+
+def Exact (s : Schedule N) (actual : Fin N → Bool) : Prop :=
+  ∀ v, actual v = s.gate v (heavyInput s actual v) actual
+
+theorem round_correct (s : Schedule N) (old actual : Fin N → Bool)
+    (ha : Exact s actual) (k : Nat)
+    (ho : ∀ v, s.budget v < k → old v = actual v)
+    (v : Fin N) (hv : s.budget v ≤ k) :
+    round s old v = actual v := by
+  have hc : ∀ w, s.light v w → old w = actual w := by
+    intro w hw
+    exact ho w (Nat.lt_of_lt_of_le (s.light_budget v w hw) hv)
+  rw [round, s.local_congr v _ old actual hc, ha v]
+  unfold heavyInput
+  split
+  · next h => rw [h]
+  · next w h =>
+    simp only [h]
+    rw [round_correct s old actual ha k ho w
+      (Nat.le_trans (s.heavy_budget v w h) hv)]
+termination_by v.val
+decreasing_by apply s.heavy_lt; assumption
+
+def iterate (s : Schedule N) (initial : Fin N → Bool) : Nat → Fin N → Bool
+  | 0 => initial
+  | k+1 => round s (iterate s initial k)
+
+/-- After k rounds, all nodes of light-depth budget smaller than k
+    have their exact values, regardless of initialization. -/
+theorem schedule_correct (s : Schedule N) (initial actual : Fin N → Bool)
+    (ha : Exact s actual) (k : Nat) :
+    ∀ v, s.budget v < k → iterate s initial k v = actual v := by
+  induction k with
+  | zero => intro v hv; omega
+  | succ k ih =>
+    intro v hv
+    exact round_correct s (iterate s initial k) actual ha k ih v (by omega)
+
+/-- A monotone unary Boolean transfer is represented by its two values.
+    The first non-identity transfer in the list determines the output.
+    The empty suffix uses false, as in the paper's schedule. -/
+structure Transfer where
+  lo : Bool
+  hi : Bool
+  mono : lo = true → hi = true
+
+def Transfer.apply (f : Transfer) (x : Bool) : Bool := if x then f.hi else f.lo
+
+def Transfer.identity (f : Transfer) : Bool := !f.lo && f.hi
+
+def Transfer.one (f : Transfer) : Bool := f.lo && f.hi
+
+def firstOne : List Transfer → Bool
+  | [] => false
+  | f :: fs => f.one || (f.identity && firstOne fs)
+
+theorem transfer_composition (fs : List Transfer) :
+    fs.foldr Transfer.apply false = firstOne fs := by
+  induction fs with
+  | nil => rfl
+  | cons f fs ih =>
+    rw [List.foldr_cons, ih]
+    rcases f with ⟨lo, hi, hm⟩
+    cases lo <;> cases hi <;> simp_all [Transfer.apply, Transfer.one, Transfer.identity, firstOne]
+
+#print axioms schedule_correct
+#print axioms transfer_composition
+end HeavyPath
+end BCD

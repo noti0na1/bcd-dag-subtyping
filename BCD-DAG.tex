@@ -21,7 +21,7 @@
 \newcommand{\true}{\mathsf{true}}
 \newcommand{\false}{\mathsf{false}}
 \lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,rulecolor=\color{black!25}}
-\title{The Complexity of BCD Subtyping with Shared Type Representations}
+\title{The Complexity of BCD Subtyping: Trees and Shared Representations}
 \author{}
 \date{}
 \begin{document}
@@ -29,12 +29,12 @@
 \vspace{-2em}
 
 \begin{abstract}
-The BCD (Barendregt--Coppo--Dezani) intersection type preorder
-is decidable in polynomial time on explicit syntax trees. We study the same preorder on types represented
+The Barendregt--Coppo--Dezani (BCD) intersection type preorder
+is decidable in polynomial time on explicit syntax trees. We study how its complexity changes when types are represented
 by directed acyclic graphs, where repeated subterms may be shared.
 We prove that the resulting subtyping problem is \(\coNP\)-complete.
 Hardness holds even without the universal type \(\omega\), over
-three atomic types, and with all arrow domains atomic. The reduction
+two atomic types, and with all arrow domains atomic. The reduction
 from CNF unsatisfiability exploits sharing to encode sets of assignments
 that falsify individual clauses. For the upper bound, we use the
 path characterization of BCD subtyping to construct certificates of
@@ -42,10 +42,13 @@ non-subtyping: a table of failed subtyping comparisons, each accompanied
 by one unmatched target path. The verifier checks each path by
 dynamic programming on the graph. The well-founded ordering of
 vertices ensures soundness even in the presence of contravariance.
-We also formalize the central correctness arguments and the compact
-reduction in Lean. The result concerns the size of the shared
-representation and does not settle the finer complexity classification
-of the explicit-tree problem.
+Hardness persists even if only one input is shared, with one atom and
+no universal type. In contrast, atomic domains permit polynomial-time
+subtyping with one-sided sharing. We also identify a $\mathrm{P}$-complete
+DAG fragment with a single atomic codomain. Finally, for explicit
+trees we prove a logspace-uniform $\mathsf{AC}^1$ upper bound (and hence
+$\mathsf{NC}^2$) and an $\mathsf{NC}^1$ lower bound, narrowing the
+previously open exact complexity classification. We formalize the principal reduction and correctness arguments in Lean.
 \end{abstract}
 
 \section{Introduction}
@@ -86,10 +89,21 @@ decided in polynomial time in the size of a shared representation?
 Let $S,T$ be finite BCD types represented by explicitly listed
 acyclic constructor graphs. Deciding $S\sub T$ is $\coNP$-complete
 under polynomial-time many-one reductions. Hardness holds already
-for the $\omega$-free fragment over a fixed three-atom signature
+for the $\omega$-free fragment over a fixed two-atom signature
 in which every arrow domain is atomic.
 \end{theorem}
 \end{samepage}
+
+We refine this classification in two directions. First, sharing on only
+one side suffices for hardness, even with one atom, but if domains
+are restricted to atoms one-sided sharing remains tractable.
+Second, in the fragment where every arrow returns the same atom,
+DAG subtyping is $\mathrm{P}$-complete even though no path can contain
+two arrows. For the original explicit-tree problem, we give a
+logspace-uniform $\mathsf{AC}^1$ algorithm by decomposing the trees at arrow
+domains and evaluating the resulting tree of local comparison functions.
+This implies an $\mathsf{NC}^2$ upper bound; a reduction from balanced
+Boolean formula evaluation establishes $\mathsf{NC}^1$-hardness.
 
 We establish the lower bound by encoding clause-falsifying assignments
 as paths in a graph; sharing makes the encoding polynomial in the size
@@ -348,7 +362,7 @@ recurrence independently checkable without relying on a particular
 memoization implementation. A verifier need not store both matrices
 for all pairs at once.
 
-\section{Lower bound: encode UNSAT with shared paths}
+\section{Lower bound: encode UNSAT with shared paths}\label{sec:lower}
 Fix three incomparable atoms $a_0,a_1,r$. For a bit word
 $w=w_1\cdots w_n$, define the path and its corresponding type by
 \[
@@ -414,7 +428,7 @@ assembly proof uses only the $\omega$-free rules.
 
 Since UNSAT is $\coNP$-complete~\cite{garey}, Lemma~\ref{lem:lower}
 gives the desired hardness. Along with the upper bound, this
-proves Theorem~\ref{thm:main}. Testing BCD equivalence of
+proves Theorem~\ref{thm:main} for three atoms; the two-atom refinement follows in Section~\ref{sec:shared-boundaries}. Testing BCD equivalence of
 DAG-represented types is also $\coNP$-complete: subtyping
 $S\sub T$ reduces to $S\cap T\simeq S$. That reduction adds
 only one meet vertex. Membership in $\coNP$ follows by checking
@@ -435,6 +449,474 @@ target path and hence disproves subtyping. In contrast, for
 $F=(x_1)\land(\neg x_1)$, the two falsifying patterns $0$ and $1$
 cover every assignment; the corresponding subtype judgment holds.
 
+\section{Sharper boundaries for shared representations}
+\label{sec:shared-boundaries}
+
+\subsection{One shared input and a single atom}
+The reduction in Section~\ref{sec:lower} shares subterms in both inputs. This is
+not necessary if arrow domains may themselves be compound types.
+
+\begin{theorem}[One-sided sharing]\label{thm:one-sided}
+Subtyping remains $\coNP$-complete when either one of the two inputs
+is required to be an explicit syntax tree and only the other may be
+a DAG. Hardness holds with a single atom and without $\omega$.
+For a shared right-hand input, the target DAG depends only on the
+number of variables of the reduced Boolean formula.
+\end{theorem}
+\begin{proof}
+Use the sole atom $a$ and the two labels
+\[
+ L_0=a\cap(a\to a),\qquad
+ L_1=a\cap((a\to a)\to a).
+\]
+Both are subtypes of $a$, and they are incomparable.
+Indeed, by Lemma~\ref{lem:path}, covering the arrow path of one by
+the arrow path of the other would require an atom to be comparable
+with an arrow into that atom, which is impossible because their
+path lengths differ. Thus for $b,c\in\{0,1\}$,
+$L_b\sub L_c$ iff $b=c$, while $L_b\sub a$ always.
+
+For a clause-falsifying pattern $p=p_1\cdots p_n$, set
+$D_*=a$ and $D_b=L_b$ for a fixed bit $b$.
+Its type is now a \emph{single} explicit arrow chain
+\[
+  A(p)=D_{p_1}\to\cdots\to D_{p_n}\to a .
+\]
+Let $S$ be the intersection of these chains for the $m$ clauses,
+with an additional dummy conjunct $a$. We assume $n\geq 1$,
+which is ensured by adding an unused variable if needed.
+The source is an ordinary tree of $O(1+mn)$ occurrences.
+Let
+\[
+ T_0=a,\qquad
+ T_{i+1}=(L_0\to T_i)\cap(L_1\to T_i).
+\]
+The two occurrences of $T_i$ are shared, so $T_n$ has
+$O(n+1)$ DAG vertices. Its paths are
+$(L_{w_1},\ldots,L_{w_n};a)$ for all $w\in\{0,1\}^n$.
+By contravariance, a source path from $A(p)$ matches one
+of these exactly when $w$ agrees with every specified bit of $p$.
+The dummy path has length zero and cannot match a nonempty word.
+Consequently $S\sub T_n$ holds exactly when every assignment
+falsifies a clause. For the opposite orientation of sharing,
+use $T_n\to a\sub S\to a$, which by the path characterization
+is equivalent to $S\sub T_n$. In both cases, the upper bound is
+Theorem~\ref{thm:main}.
+\end{proof}
+
+\subsection{When one-sided sharing is tractable}
+In the atomic-domain fragment, every path is a word of atomic
+domain labels followed by a terminal atom. Subtyping is reverse
+inclusion of these finite word languages. This gives the following
+contrasting result.
+
+\begin{proposition}\label{prop:atomic-onesided}
+With atomic arrow domains, subtyping is in polynomial time
+whenever at least one input is an explicit tree.
+With only one atom it is in polynomial time even if both inputs
+are DAGs.
+\end{proposition}
+\begin{proof}
+If the right input is an explicit tree, its paths are indexed
+by terminal atomic leaf occurrences reached along meet and
+codomain edges. Thus there are at most as many paths as syntax
+occurrences, and each is of linear length. Check each against
+the left DAG by dynamic programming on the graph and word position,
+with equality of atomic domain labels.
+
+If the left input is an explicit tree, enumerate its polynomially
+many words and build a deterministic trie accepting precisely those
+words, including their terminal atoms (tagged separately from
+domain letters). Add a rejecting sink to make it complete.
+Represent the right DAG as a finite acyclic automaton, with
+epsilon transitions through meets, a labelled transition for each
+arrow into its codomain, and a final tagged transition for each
+atom. A reachable rejecting final state in the product of this
+automaton and the trie witnesses a word absent from the left
+language. The product has polynomial size. The universal type
+contributes no accepted word in either argument.
+
+With only one atom, words are determined by their lengths, so
+for arbitrary DAGs compute each vertex's attainable path
+lengths: a singleton zero at an atom, the empty set at $\omega$,
+set union at a meet, and a shift by one at an arrow.
+The largest length is bounded by the vertex count. Compare the
+root sets for reverse inclusion.
+\end{proof}
+
+Two atomic labels already suffice for the hardness construction
+of Section~\ref{sec:lower}: use $a_0$ also as the terminal atom,
+and require $n\geq1$. The initial dummy conjunct cannot match
+a path of positive length. Hence the atomic-domain DAG problem
+has a sharp alphabet threshold between one and two atoms.
+
+\subsection{A polynomial but sequential fragment}
+Define the atomic-codomain fragment over one atom $a$ by
+\[
+       X ::= a\mid X\cap X\mid F(X),\qquad F(X)=X\to a.
+\]
+Every path of every subterm has at most one arrow; domain nesting,
+however, is unbounded.
+
+\begin{theorem}\label{thm:atomic-codomain}
+Subtyping in the atomic-codomain fragment is $\mathrm{P}$-complete
+on DAGs under logarithmic-space many-one reductions.
+\end{theorem}
+\begin{proof}
+For membership in $\mathrm{P}$, the paths of a graph vertex
+are either the atomic path or an arrow path with one domain vertex.
+There are only linearly many distinct such paths. Bottom-up
+tabulation over graph vertex pairs using Lemma~\ref{lem:path}
+is polynomial, since any recursive domain comparison involves
+strictly lower vertices. More generally, if all paths of all
+vertices have length bounded by any fixed $k$, there are only
+$O((N+1)^{k+1})$ distinct graph paths per vertex and the same
+tabulation works.
+
+For hardness reduce from the monotone circuit value problem,
+which is $\mathrm{P}$-complete~\cite{goldschlager}.
+We may use a layered circuit, with constants at level zero
+and gates at successive levels taking inputs from the preceding
+level. A topologically ordered circuit can be converted to
+this form in logarithmic space: put each gate at its own
+topological index and propagate earlier gate values through
+copy gates, adding at most quadratically many gates.
+
+The path characterization gives
+\[
+ \begin{aligned}
+ F(X)\sub F(Y)&\iff Y\sub X,\\
+ F(X)\cap F(Y)\sub F(Z)&\iff (Z\sub X)\lor(Z\sub Y).
+ \end{aligned}
+\]
+Let $Q_0=a$ and $Q_{d+1}=F(F(Q_d))$.
+Use $a$ for an input of value true and $F(a)$ for false.
+Encode a gate at level $d+1$ with input types $X,Y$ from level $d$
+using the following constructors:
+\[
+\begin{array}{c|l}
+ \text{gate} & \text{type}\\\hline
+ \text{copy}&F(F(X))\\
+ \text{AND}&F(F(X))\cap F(F(Y))\\
+ \text{OR}&F(F(X)\cap F(Y)).
+\end{array}
+\]
+Induction on the circuit layers establishes the invariant
+$Q_d\sub X$ iff the gate encoded by $X$ evaluates to true.
+For AND, checking subtyping of a meet requires both
+comparisons, and the two occurrences of $F$ reverse twice.
+For OR, one reversal gives $F(X)\cap F(Y)\sub F(Q_d)$,
+which implements the disjunction by the displayed identity.
+The copy case is double reversal.
+
+Each gadget allocates at most five vertices plus the common
+atom; its references point to already constructed gate types.
+The query type has linear size in the number of levels.
+The graph can be written in logarithmic space by reserving
+constant-size blocks for each gate (unused vertices may be
+filled with atoms) and calculating references using input
+gate indices. Thus evaluating the output is equivalent to
+one subtyping judgment of polynomial graph size.
+\end{proof}
+
+Sharing therefore matters even in a fragment with no exponential
+path collections: it permits the same intermediate comparison to
+be reused by distinct gate gadgets. The $\mathrm{P}$-complete
+classification is not an unconditional lower bound on parallel
+running time. Compare the explicit-tree parallel bound in
+Section~\ref{sec:tree-complexity}.
+
+
+\section{Parallel complexity of the explicit-tree problem}
+\label{sec:tree-complexity}
+
+The DAG hardness result does not apply to explicit syntax trees.
+For the latter representation, the path characterization of
+Lemma~\ref{lem:path} gives a stronger upper bound than polynomial
+time. We use the standard circuit classes $\mathsf{AC}^1$ (polynomial
+size, logarithmic depth, unbounded fan-in AND/OR gates) and
+$\mathsf{NC}^2$ (polynomial size, squared-logarithmic depth,
+bounded fan-in). For the upper bound we use logspace uniformity; the lower bound
+holds for the usual DLOGTIME-uniform $\mathsf{NC}^1$.
+
+\begin{theorem}[Explicit-tree upper bound]\label{thm:tree-ac1}
+Ground BCD subtyping on explicitly represented finite syntax trees,
+with or without $\omega$, belongs to logspace-uniform
+$\mathsf{AC}^1$, and hence to logspace-uniform $\mathsf{NC}^2$.
+\end{theorem}
+
+\paragraph{Decomposition into components.}
+Take the disjoint syntax trees of $S$ and $T$. Delete every edge
+from an arrow to its domain child, retaining both meet edges
+and every arrow-codomain edge. Each resulting connected component
+is rooted at either the original root or a domain child. In
+particular, the components of either input form a rooted tree
+under the deleted edges. For a component $c$, write $\rho(c)$
+for its root occurrence, $\pi(c)$ for its parent component (if
+any), and $h(c)$ for the number of deleted edges between
+$\rho(c)$ and the original root.
+
+Every atomic leaf of a component corresponds to exactly one
+path of the type rooted at that component, recording the
+deleted domain component at each arrow along the route from
+the component root to the leaf. Conversely every such path
+arises from an atomic leaf, although two leaves can describe
+the same path when their types are equal. Multiplicity does not
+affect the existential or universal conditions in the path
+characterization. The universal type contributes no atomic
+leaf. Thus an arrow into a component without atomic leaves
+contributes no path, exactly as required in BCD with $\omega$.
+
+Consider pairs $v=(c,d)$ of components from the trees of $S$ and
+$T$, respectively, with $h(c)=h(d)$. Give every such pair with
+positive depth the unique parent $(\pi(c),\pi(d))$. These pairs
+form a single rooted tree $\mathcal{P}$ with at most $n^2$ vertices
+if $n$ is the encoded input bit length, which bounds the number of type occurrences. For a pair of
+depth $j$, define a Boolean value $V(v)$ by
+\[
+V(c,d)=
+\begin{cases}
+[\rho(c)\sub\rho(d)] & j\text{ even},\\
+[\rho(d)\sub\rho(c)] & j\text{ odd}.
+\end{cases}
+\]
+Here subtyping between root occurrences means subtyping between
+their rooted types. The reversal on odd levels accounts for
+contravariance in domains.
+
+\paragraph{Local comparison.}
+For a pair $v$, call the left- and right-hand types in its
+current comparison the source and target, respectively.
+For each atomic leaf $q$ of its target component, and each
+atomic leaf $p$ of its source component, let $E_v(p,q)$ mean
+that the two paths have equal lengths and equal terminal
+atom names. If $E_v(p,q)$ holds, let $D_v(p,q)$ denote the
+set of child pairs of $v$ obtained by pairing the domain
+components at corresponding arrow positions of the two paths.
+The order of the coordinates is always the original tree order
+($S,T$), independently of polarity. The value at each such
+child is consequently the required \emph{reversed} domain
+comparison. Lemma~\ref{lem:path} gives the exact identity
+\[
+ V(v)=f_v\bigl((V(w))_{w\in\mathrm{ch}(v)}\bigr),\qquad
+ f_v(x)=
+ \bigwedge_{q\text{ target leaf}}
+ \bigvee_{\substack{p\text{ source leaf}\\ E_v(p,q)}}
+ \bigwedge_{w\in D_v(p,q)} x_w .
+ \tag{\(*\)}\label{eq:tree-local}
+\]
+Empty conjunctions and disjunctions have values true and false,
+respectively. Each $f_v$ is monotone and has a polynomial-size,
+constant-depth unbounded fan-in Boolean circuit.
+The essential distinction from shared DAGs is that a domain
+component has exactly one parent component. A child comparison
+can be used multiple times in the local function of its parent,
+but it is never required by two distinct parent pairs.
+
+\paragraph{Evaluating the tree of local functions.}
+We give an evaluation algorithm for this particular kind of
+Boolean dependency tree, which allows arbitrarily large local
+gates and repeated uses of the same child within a local gate.
+Let $M=|\mathcal{P}|$. For each nonleaf node, choose as its
+\emph{heavy child} one child with largest subtree, breaking
+ties by an arbitrary fixed order on pairs. All other children
+are light. Since the subtree of every light child has size at
+most half that of its parent, every downward path has at most
+$\lfloor\log_2 M\rfloor$ light edges. The heavy edges form
+disjoint paths.
+
+Suppose that values at the light children of a node $v$ are
+known. Its function $f_v$ then induces a unary Boolean
+function $g_v$ of the heavy-child value, if a heavy child
+exists. At a leaf, take $g_v$ to be the constant function
+given by $f_v$. The two outputs $g_v(0),g_v(1)$ can be
+computed in constant unbounded-fan-in depth by two instances
+of~\eqref{eq:tree-local}. Since $g_v$ is monotone, it is
+either constant zero, constant one, or the identity.
+
+For each $v$, let $H(v)=(v=v_0,v_1,\ldots,v_\ell)$ be its
+maximal heavy path down to a leaf. If all light-child values
+of nodes on this path are known, then $V(v)$ equals the
+composition $g_{v_0}\circ\cdots\circ g_{v_\ell}(0)$.
+This is simply the value of the first constant function
+encountered along the path from $v$ downward; the final
+leaf function is constant. Hence all heavy-path compositions
+can be computed in parallel by a constant-depth circuit:
+\[
+ V(v)=
+ \bigvee_{i=0}^{\ell}
+ \left(g_{v_i}(0)\wedge g_{v_i}(1)\wedge
+ \bigwedge_{0\le k<i}
+      (\neg g_{v_k}(0)\wedge g_{v_k}(1))\right).
+ \tag{\(**\)}\label{eq:tree-heavy}
+\]
+The clause for $i$ asserts that $g_{v_i}$ is constant one
+and all preceding functions are identities.
+
+To schedule the computation without knowing values in advance,
+initialize an array $V^{(0)}$ arbitrarily (say to zero).
+In round $t+1$, compute both outputs of each $g_v$ using
+$V^{(t)}$ for its light children and the stipulated heavy-input
+bit. Next apply~\eqref{eq:tree-heavy} to produce
+$V^{(t+1)}$ simultaneously for all pair nodes.
+For a node $v$, let $b(v)$ be the maximum number of light edges
+on any downward path from $v$. Every light child of a node
+on $H(v)$ has $b$ strictly smaller than $b(v)$. By induction
+on $t$, $V^{(t)}(v)=V(v)$ whenever $b(v)<t$: for $b(v)=0$
+there are no light children on the heavy path, and the
+inductive step obtains the correct light-child values from
+the previous round. After $\lfloor\log_2 M\rfloor+1$ rounds,
+all values are exact. Each round uses polynomially many
+gates and constant unbounded-fan-in depth. The final root-pair
+value therefore has a polynomial-size logarithmic-depth
+circuit once the structural information is available.
+
+\paragraph{Uniformity and input encoding.}
+The preceding argument describes a computation on a tree
+depending on the input, rather than an input-independent
+circuit family with that tree hardwired. To obtain a uniform
+circuit family, we first compute all required structural
+predicates in parallel, as follows.
+
+Use a conventional explicit syntax-tree encoding with nodes
+numbered by occurrences and records for atom, top, meet and
+arrow nodes and their children. A well-formedness check and
+the parent of a node can be computed in deterministic
+logarithmic space by scanning the input. Standard parenthesized
+notation is interconvertible with this representation in
+logarithmic space: matching delimiters can be found by
+counting depth over intervals, and node IDs can be assigned
+by scanning. We reject malformed inputs.
+
+Given node IDs, each required structural relation is computable
+in deterministic $O(\log n)$ space:
+\begin{itemize}
+\item component root, component parent, and component depth
+      are found by following parent pointers and counting or
+      detecting deleted edges;
+\item membership of an atom leaf in a component, ordered
+      arrow positions along the path to that leaf, and equality
+      of terminal atom names and path lengths are testable by
+      repeated scans and parent traversals with logarithmic-space
+      counters;
+\item validity, parent, and ancestry of a pair node can be
+      tested by following pair-parent pointers; subtree size
+      is found by counting all valid descendant pairs, one pair
+      at a time;
+\item the chosen heavy child is then found by scanning
+      children and comparing these subtree sizes, and heavy-path
+      reachability and order are found by iterations of this
+      heavy-child map.
+\end{itemize}
+All traversals have at most polynomially many steps and use
+only a constant number of indices and counters (nested scans
+have fixed nesting depth). Their characteristic tables have
+polynomial size. Each table is computable by logspace-uniform
+$\mathsf{AC}^1$ circuits: for completeness, a logspace machine
+has a polynomial number of configurations; its transition
+predicate is computable by a uniform constant-depth circuit,
+and repeated Boolean matrix squaring decides reachability
+in $O(\log n)$ unbounded-fan-in depth. This standard
+construction applies in parallel to the polynomial number of
+table entries, with queried indices as extra inputs.
+
+Finally, allocate circuit gates over all candidate node pairs,
+leaf pairs and child pairs, of which there are polynomially
+many. Use the structural predicates as Boolean masks in
+the conjunctions and disjunctions of~\eqref{eq:tree-local}
+and~\eqref{eq:tree-heavy}. Explicitly, for the local circuit
+use the true constant for an invalid target-leaf candidate;
+for a valid target leaf, disallow any invalid source-leaf
+or nonmatching candidate using false. For each child-pair
+candidate not in $D_v(p,q)$, replace its conjunction factor by
+true. Select the stipulated heavy input only when the
+candidate is the designated heavy child; otherwise read the
+previous-round table. For the heavy-path circuit, allow only
+candidate constant-one nodes reachable from $v$ by heavy
+edges, and require the identity for every earlier node on
+that heavy path. Invalid pair nodes can be set to zero.
+Every layer is generated by fixed nested loops over polynomial
+index ranges, so this circuit construction is logspace uniform.
+Run $\lfloor\log_2(n^2)\rfloor+1$ rounds, enough even when
+the exact $M$ is input dependent. Composing the structural
+predicate circuits with the evaluation layers adds their
+depths, which remain $O(\log n)$.
+Replacing each polynomial-fan-in gate by a balanced binary
+tree gives depth $O(\log^2 n)$ while preserving polynomial
+size and logspace uniformity. This proves Theorem~\ref{thm:tree-ac1}.
+\qed
+
+\paragraph{A formula-value lower bound.}
+Explicit-tree BCD subtyping is $\mathsf{NC}^1$-hard already
+over one atom and without $\omega$, under uniform
+$\mathsf{AC}^0$ reductions from the complete alternating
+AND/OR tree value problem (or nonuniform polynomial
+projections from arbitrary $\mathsf{NC}^1$ languages).
+To show this, take one atom $a$ and put
+$F(X)=X\to a$. The path characterization gives
+\[
+\begin{aligned}
+ F(X)\sub F(Y)&\iff Y\sub X,\\
+ F(X)\cap F(Y)\sub F(Z)&\iff (Z\sub X)\lor(Z\sub Y).
+\end{aligned}
+\]
+Define $Q_0=a$ and $Q_{d+1}=F(Q_d)$. For a perfect binary
+Boolean tree of height $d$, with gates alternating from
+OR at height one to AND at height two and so on, encode
+the leaves as $P_0(1)=a\cap a$, $P_0(0)=F(a)$, and encode any
+height-$k+1$ subtree $G$ with children $G_1,G_2$ by
+\[
+ P_{k+1}(G)=F(P_k(G_1))\cap F(P_k(G_2)).
+\]
+Induction on height gives the following equivalence:
+if $k$ is even, $Q_k\sub P_k(G)$ iff $G$ evaluates to true;
+if $k$ is odd, $P_k(G)\sub Q_k$ iff $G$ evaluates to true.
+The base uses idempotence of meet and the different path lengths of $a$ and $F(a)$. At an odd height, the
+source meet of arrows and the single target arrow implement
+an OR of the reversed child comparisons by the second
+displayed identity. At an even height, the source single
+arrow and the target meet implement an AND of the reversed
+child comparisons by meet introduction/elimination and the
+first identity. The output comparison is chosen according
+to the height parity. Both output types are explicit trees
+of size $O(2^d)$; $Q_d$ itself has $O(d+1)$ nodes.
+The only input-dependent symbols of the output syntax are
+the root constructors of the equal-size leaf gadgets encoding the input bits, each copied once.
+For inputs of length $2^d$ the output layout and atom positions
+are fixed by $d$. Use records padded to a power-of-two bit width,
+so indexing a record and its fields requires only shifts and
+constant-size arithmetic on binary indices. In the indexed-tree representation, assign
+each binary-gate gadget a constant-size block at its heap index,
+and place the three-node input gadgets in consecutive blocks at leaf heap
+indices. All edges, atom labels and root indices
+are constants determined by $d$. Thus each output bit is either
+constant, an input bit, or its negation; the index mapping is
+DLOGTIME uniform by arithmetic on $O(d)$-bit binary indices.
+For other input lengths, which are not valid perfect-tree
+instances, output a fixed false judgment. The complete alternating
+AND/OR tree value problem is the standard balanced Boolean
+sentence value problem, complete for uniform $\mathsf{NC}^1$
+under uniform $\mathsf{AC}^0$ reductions (e.g., see the
+full binary alternating AND/OR circuit characterization in
+\cite[Theorem~5.1]{busscook}). For a direct nonuniform argument, unfold
+a bounded-fan-in depth-$O(\log n)$ circuit into a binary
+formula of polynomial size, push negations to the input
+literals, and insert identity gates duplicating their input
+as needed to arrange all gates into alternating layers
+and pad all paths to equal depth. The depth remains
+$O(\log n)$ and the leaf values are fixed literals or constants
+of the original input. Thus a polynomial-size projection
+replaces each leaf with its Boolean type gadget.
+
+Consequently, the explicit-tree complexity lies between
+$\mathsf{NC}^1$-hardness and $\mathsf{AC}^1$ (hence
+$\mathsf{NC}^2$) membership. In particular, a $\mathrm{P}$-hardness
+result under logspace reductions would imply
+$\mathrm{P}=\mathsf{AC}^1$. The stated upper and lower
+bounds do not establish an exact completeness classification
+or an $\mathsf{NC}^1$ upper bound.
+
+
 \section{Related work}\label{sec:related}
 The BCD subtype relation originates in the filter-model
 construction of Barendregt, Coppo and Dezani-Ciancaglini~\cite{bcd}.
@@ -446,7 +928,9 @@ quadratic-time decision procedure that also accommodates type
 constructors. Our proof reuses the classical path characterization
 and changes the representation of its inputs. In particular,
 Laurent's question~\cite[Appendix~B]{laurent} about the finer
-classification of explicit-tree BCD subtyping remains distinct.
+classification of explicit-tree BCD subtyping is addressed by the
+parallel upper and lower bounds in Section~\ref{sec:tree-complexity},
+although the exact class remains unresolved.
 
 The lower bound is related to the complexity of finite-language
 inclusion for acyclic nondeterministic finite automata.
@@ -489,6 +973,11 @@ Lean theorem & What is established \\
 \texttt{compact\_cnf\_reduction} & Valid compact instruction streams, semantics and size bounds \\
 \texttt{Code.dag\_unfold}, \texttt{Code.dag\_root} & Conversion to an actual DAG preserves unfolding \\
 \texttt{cnf\_reduction\_dag} & A single DAG with two roots, exact subtyping reduction and vertex bound \\
+\texttt{OneSided.cnf\_reduction}, \texttt{OneSided.cnf\_reduction\_left} & One-atom, one-sided sharing reductions \\
+\texttt{OneSided.source\_size}, \texttt{OneSided.target\_dag} & Source tree size and actual target DAG bound \\
+\texttt{AtomicResult.Circuit.correct} & Layered monotone circuit encoding \\
+\texttt{AtomicResult.AltTree.correct} & Perfect alternating formula encoding \\
+\texttt{HeavyPath.schedule\_correct}, \texttt{HeavyPath.transfer\_composition} & Abstract heavy-path round invariant and unary transfer correctness \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -512,9 +1001,18 @@ The theorem \texttt{cnf\_reduction\_dag} then constructs a single
 DAG with the two designated roots, bounded by the sum of these
 vertex counts, and proves that the corresponding subtyping judgment
 holds exactly when the encoded formula is unsatisfiable.
-The formal clause syntax uses optional falsifying bits.
+The three-atom construction is formalized; the two-atom refinement in Section~\ref{sec:shared-boundaries} is a paper argument. The formal clause syntax uses optional falsifying bits.
 Converting a conventional CNF into such patterns is the polynomial
 preprocessing described above.
+
+The one-sided reduction additionally verifies a source tree bound of
+$1+m(8n+2)$ occurrences and constructs an actual target DAG with
+$8n+1$ vertices. The atomic-codomain and alternating-formula
+encodings are proved correct by induction on layers and height.
+The abstract heavy-path schedule verifies the round invariant given
+strict descent of the light-depth budget on light edges, and checks
+the monotone transfer composition law. The component-pair construction,
+heavy-child budget bound and circuit uniformity remain paper arguments.
 
 The code's \texttt{matchB} is a recursive presentation of
 the reachability recurrence, not an assertion that the
@@ -538,8 +1036,7 @@ proofs. The complexity-class conclusion follows from
 these mathematical statements, polynomial-time verification and encoding bounds, and
 the standard completeness of UNSAT. We do not formalize a
 Turing machine library or assert a kernel-checked theorem named
-\texttt{coNP\_complete}. We also do not claim to have settled
-the explicit-tree problem identified in~\cite{laurent}.
+\texttt{coNP\_complete}. The parallel circuit construction, uniformity, and complexity-class bounds are paper proofs; the exact complexity of the explicit-tree problem remains open.
 
 \section{Consequences and questions}
 Expanding a shared type into an explicit tree before applying a
@@ -551,15 +1048,17 @@ This is a decision lower bound, not an unconditional exponential-time
 lower bound. It is independent of whether
 a solver produces a large materialized type or counterexample.
 
-Several narrower questions remain useful. Does restricting
-the amount or shape of sharing restore tractability? Can
+Several narrower questions remain useful. Can the amount of sharing be
+parameterized to obtain a fixed-parameter algorithm, beyond the
+tractable fragments established here? Can
 the negative certificate checker be implemented with compact,
 lazy memoization that gives good behaviour on realistic
 compiler workloads? What is the exact complexity of the
 ordinary explicit-tree BCD decision problem?
-The last is not implied by our hardness construction, because
-its all-free shared type expands to exponentially many tree
-occurrences.
+In particular, can the gap between $\mathsf{NC}^1$ hardness and
+$\mathsf{AC}^1$ membership for explicit trees be closed? The main negative
+certificate proof cannot resolve this gap, as the all-free shared type
+expands to exponentially many tree occurrences.
 
 \begin{thebibliography}{9}
 \bibitem{bcd}
@@ -596,5 +1095,16 @@ O. Laurent. The Logic of Intersection Subtyping.
 M. R. Garey and D. S. Johnson.
 \emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}.
 W. H. Freeman, 1979.
+\bibitem{goldschlager}
+L. M. Goldschlager.
+The monotone and planar circuit value problems are log space complete for P.
+\emph{ACM SIGACT News}, 9(2), 25--29, 1977.
+\href{https://doi.org/10.1145/1008354.1008356}{doi:10.1145/1008354.1008356}.
+
+\bibitem{busscook}
+S. R. Buss, S. A. Cook, A. Gupta, and V. Ramachandran.
+An Optimal Parallel Algorithm for Formula Evaluation.
+\emph{SIAM Journal on Computing}, 21(4), 755--780, 1992.
+\href{https://doi.org/10.1137/0221046}{doi:10.1137/0221046}.
 \end{thebibliography}
 \end{document}
