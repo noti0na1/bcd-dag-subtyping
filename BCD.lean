@@ -1,0 +1,1162 @@
+import Std
+
+namespace BCD
+
+inductive Ty where
+  | atom : Nat → Ty
+  | top : Ty
+  | meet : Ty → Ty → Ty
+  | arr : Ty → Ty → Ty
+deriving Repr, DecidableEq
+
+open Ty
+infixr:70 " ∩ " => Ty.meet
+infixr:60 " ⇒ " => Ty.arr
+
+/-- Standard declarative BCD preorder, with the universal type. -/
+inductive Sub : Ty → Ty → Prop where
+  | refl (a) : Sub a a
+  | trans : Sub a b → Sub b c → Sub a c
+  | top (a) : Sub a Ty.top
+  | topArr (a) : Sub Ty.top (a ⇒ Ty.top)
+  | meetL (a b) : Sub (a ∩ b) a
+  | meetR (a b) : Sub (a ∩ b) b
+  | meetI : Sub a b → Sub a c → Sub a (b ∩ c)
+  | arr : Sub b a → Sub c d → Sub (a ⇒ c) (b ⇒ d)
+  | dist (a b c) : Sub ((a ⇒ b) ∩ (a ⇒ c)) (a ⇒ (b ∩ c))
+
+structure Path where
+  domains : List Ty
+  result : Nat
+deriving Repr, DecidableEq
+
+def Path.prepend (a : Ty) (p : Path) : Path := ⟨a :: p.domains, p.result⟩
+
+def paths : Ty → List Path
+  | atom k => [⟨[], k⟩]
+  | Ty.top => []
+  | .meet a b => paths a ++ paths b
+  | .arr a b => (paths b).map (Path.prepend a)
+
+def chain : List Ty → Ty → Ty
+  | [], b => b
+  | a :: as, b => a ⇒ chain as b
+
+def Path.ty (p : Path) : Ty := chain p.domains (atom p.result)
+
+/-- Paths compare domain lists contravariantly and end at the same atom. -/
+inductive DomainsLE : List Ty → List Ty → Prop where
+  | nil : DomainsLE [] []
+  | cons : Sub b a → DomainsLE as bs → DomainsLE (a :: as) (b :: bs)
+
+theorem DomainsLE.trans (h₁ : DomainsLE as bs) (h₂ : DomainsLE bs cs) :
+    DomainsLE as cs := by
+  induction h₁ generalizing cs with
+  | nil => cases h₂; exact .nil
+  | cons h hrest ih =>
+    cases h₂ with
+    | cons g grest => exact .cons (.trans g h) (ih grest)
+
+def PathLE (p q : Path) : Prop :=
+  DomainsLE p.domains q.domains ∧ p.result = q.result
+
+theorem domains_refl (as : List Ty) : DomainsLE as as := by
+  induction as with
+  | nil => exact .nil
+  | cons a as ih => exact .cons (.refl a) ih
+
+theorem PathLE.refl (p : Path) : PathLE p p := ⟨domains_refl _, rfl⟩
+
+theorem PathLE.trans (h₁ : PathLE p q) (h₂ : PathLE q r) : PathLE p r :=
+  ⟨h₁.1.trans h₂.1, h₁.2.trans h₂.2⟩
+
+def Covers (s t : Ty) : Prop :=
+  ∀ q ∈ paths t, ∃ p ∈ paths s, PathLE p q
+
+theorem sub_covers (h : Sub s t) : Covers s t := by
+  induction h with
+  | refl => intro q hq; exact ⟨q, hq, PathLE.refl q⟩
+  | trans _ _ ih₁ ih₂ =>
+    intro q hq
+    obtain ⟨p, hp, hqp⟩ := ih₂ q hq
+    obtain ⟨r, hr, hrp⟩ := ih₁ p hp
+    exact ⟨r, hr, hrp.trans hqp⟩
+  | top => simp [Covers, paths]
+  | topArr => simp [Covers, paths]
+  | meetL => intro q hq; exact ⟨q, List.mem_append_left _ hq, PathLE.refl q⟩
+  | meetR => intro q hq; exact ⟨q, List.mem_append_right _ hq, PathLE.refl q⟩
+  | meetI _ _ ih₁ ih₂ =>
+    intro q hq
+    rcases List.mem_append.mp hq with h | h
+    · exact ih₁ q h
+    · exact ih₂ q h
+  | arr hd _ _ ihr =>
+    intro q hq
+    simp only [paths, List.mem_map] at hq
+    obtain ⟨q, hq, rfl⟩ := hq
+    obtain ⟨p, hp, hpq⟩ := ihr q hq
+    exact ⟨Path.prepend _ p, List.mem_map.mpr ⟨p, hp, rfl⟩,
+      ⟨DomainsLE.cons hd hpq.1, hpq.2⟩⟩
+  | dist a b c =>
+    intro q hq
+    simp only [paths, List.mem_map, List.mem_append] at hq ⊢
+    obtain ⟨q, hq, rfl⟩ := hq
+    refine ⟨Path.prepend a q, ?_, PathLE.refl _⟩
+    rcases hq with h | h
+    · exact Or.inl ⟨q, h, rfl⟩
+    · exact Or.inr ⟨q, h, rfl⟩
+
+theorem path_projection (h : p ∈ paths t) : Sub t p.ty := by
+  induction t generalizing p with
+  | atom k =>
+    simp [paths] at h
+    subst p
+    exact .refl _
+  | top => simp [paths] at h
+  | meet a b ih₁ ih₂ =>
+    rcases List.mem_append.mp h with h | h
+    · exact .trans (.meetL _ _) (ih₁ h)
+    · exact .trans (.meetR _ _) (ih₂ h)
+  | arr a b _ ih =>
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp h
+    exact .arr (.refl _) (ih hq)
+
+theorem chain_mono (h : DomainsLE as bs) (r : Nat) :
+    Sub (chain as (.atom r)) (chain bs (.atom r)) := by
+  induction h with
+  | nil => exact .refl _
+  | cons hd _ ih => exact .arr hd ih
+
+theorem path_sub (h : PathLE p q) : Sub p.ty q.ty := by
+  rcases p with ⟨as, r⟩; rcases q with ⟨bs, k⟩
+  obtain ⟨hd, he⟩ := h
+  simp only at he
+  subst k
+  exact chain_mono hd _
+
+theorem chain_top (pre : List Ty) : Sub Ty.top (chain pre Ty.top) := by
+  induction pre with
+  | nil => exact .refl _
+  | cons a pre ih => exact .trans (.topArr a) (.arr (.refl _) ih)
+
+theorem chain_meet (pre : List Ty) (a b : Ty) :
+    Sub (chain pre a ∩ chain pre b) (chain pre (a ∩ b)) := by
+  induction pre with
+  | nil => exact .refl _
+  | cons x pre ih => exact .trans (.dist _ _ _) (.arr (.refl _) ih)
+
+theorem chain_append (a b : List Ty) (t : Ty) :
+    chain (a ++ b) t = chain a (chain b t) := by
+  induction a with
+  | nil => rfl
+  | cons x a ih => simp [chain, ih]
+
+theorem assemble (s t : Ty) (pre : List Ty)
+    (h : ∀ p ∈ paths t, Sub s (chain pre p.ty)) :
+    Sub s (chain pre t) := by
+  induction t generalizing pre with
+  | atom k => exact h ⟨[], k⟩ (by simp [paths])
+  | top => exact .trans (.top s) (chain_top pre)
+  | meet a b ih₁ ih₂ =>
+    apply Sub.trans (Sub.meetI (ih₁ pre ?_) (ih₂ pre ?_)) (chain_meet pre a b)
+    · intro p hp; exact h p (List.mem_append_left _ hp)
+    · intro p hp; exact h p (List.mem_append_right _ hp)
+  | arr a b _ ih =>
+    have hh : ∀ p ∈ paths b, Sub s (chain (pre ++ [a]) p.ty) := by
+      intro p hp
+      rw [chain_append]
+      exact h (p.prepend a) (List.mem_map.mpr ⟨p, hp, rfl⟩)
+    have sub := ih (pre ++ [a]) hh
+    rw [chain_append] at sub
+    exact sub
+
+theorem covers_sub (h : Covers s t) : Sub s t := by
+  apply assemble s t []
+  intro q hq
+  obtain ⟨p, hp, hm⟩ := h q hq
+  exact .trans (path_projection hp) (path_sub hm)
+
+theorem sub_iff_covers : Sub s t ↔ Covers s t := ⟨sub_covers, covers_sub⟩
+
+#print axioms sub_iff_covers
+end BCD
+
+namespace BCD
+
+/-- Each vertex has at most two children, identified by a node number. -/
+inductive Node (n : Nat) where
+  | atom : Nat → Node n
+  | top : Node n
+  | meet : Fin n → Fin n → Node n
+  | arr : Fin n → Fin n → Node n
+deriving Repr, DecidableEq
+
+structure DAG (n : Nat) where
+  node : Fin n → Node n
+  descending : ∀ i, match node i with
+    | .atom _ | .top => True
+    | .meet l r | .arr l r => l.val < i.val ∧ r.val < i.val
+
+def DAG.unfold (g : DAG n) (i : Fin n) : Ty :=
+  match h : g.node i with
+  | .atom a => .atom a
+  | .top => .top
+  | .meet l r => .meet (g.unfold l) (g.unfold r)
+  | .arr l r => .arr (g.unfold l) (g.unfold r)
+termination_by i.val
+decreasing_by
+  all_goals
+    have h' := g.descending i
+    rw [h] at h'
+    first | exact h'.1 | exact h'.2
+
+structure GPath (n : Nat) where
+  domains : List (Fin n)
+  result : Nat
+deriving Repr, DecidableEq
+
+def GPath.prepend (a : Fin n) (p : GPath n) : GPath n :=
+  ⟨a :: p.domains, p.result⟩
+
+def GPath.expand (g : DAG n) (p : GPath n) : Path :=
+  ⟨p.domains.map g.unfold, p.result⟩
+
+/-- Specification only: the list may have exponentially many entries. -/
+def DAG.paths (g : DAG n) (i : Fin n) : List (GPath n) :=
+  match h : g.node i with
+  | .atom a => [⟨[], a⟩]
+  | .top => []
+  | .meet l r => g.paths l ++ g.paths r
+  | .arr l r => (g.paths r).map (GPath.prepend l)
+termination_by i.val
+decreasing_by
+  all_goals
+    have h' := g.descending i
+    rw [h] at h'
+    first | exact h'.1 | exact h'.2
+
+theorem DAG.paths_expand (g : DAG n) (i : Fin n) :
+    BCD.paths (g.unfold i) = (g.paths i).map (GPath.expand g) := by
+  rw [DAG.unfold.eq_def, DAG.paths.eq_def]
+  split <;> rename_i h
+  · simp [BCD.paths, GPath.expand]
+  · simp [BCD.paths]
+  · rename_i l r
+    rw [BCD.paths, List.map_append, g.paths_expand l, g.paths_expand r]
+  · rename_i l r
+    rw [BCD.paths, g.paths_expand r, List.map_map, List.map_map]
+    rfl
+termination_by i.val
+decreasing_by
+  all_goals
+    have h' := g.descending i
+    simp_all
+
+theorem DAG.domain_lt (g : DAG n) (i : Fin n) {p : GPath n}
+    (hp : p ∈ g.paths i) (a : Fin n) (ha : a ∈ p.domains) :
+    a.val < i.val := by
+  rw [DAG.paths.eq_def] at hp
+  split at hp <;> rename_i h
+  · simp at hp
+    subst p
+    simp at ha
+  · simp at hp
+  · rename_i l r
+    have hh := g.descending i
+    rw [h] at hh
+    rcases List.mem_append.mp hp with hl | hr
+    · exact Nat.lt_trans (g.domain_lt l hl a ha) hh.1
+    · exact Nat.lt_trans (g.domain_lt r hr a ha) hh.2
+  · rename_i l r
+    have hh := g.descending i
+    rw [h] at hh
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+    simp [GPath.prepend] at ha
+    rcases ha with rfl | ha
+    · exact hh.1
+    · exact Nat.lt_trans (g.domain_lt r hq a ha) hh.2
+termination_by i.val
+decreasing_by
+  all_goals
+    have h' := g.descending i
+    simp_all
+
+/-- Path matching with an arbitrary relation on domain node IDs. -/
+inductive RelDomains (R : α → α → Prop) : List α → List α → Prop where
+  | nil : RelDomains R [] []
+  | cons : R b a → RelDomains R as bs → RelDomains R (a :: as) (b :: bs)
+
+theorem RelDomains.monoOn (h : RelDomains R as bs)
+    (f : ∀ a ∈ as, ∀ b ∈ bs, R b a → S b a) : RelDomains S as bs := by
+  induction h with
+  | nil => exact .nil
+  | cons hxy hrest ih =>
+    apply RelDomains.cons (f _ (by simp) _ (by simp) hxy)
+    apply ih
+    intro a ha b hb
+    exact f a (by simp [ha]) b (by simp [hb])
+
+theorem domain_map_iff (g : DAG n) (as bs : List (Fin n)) :
+    DomainsLE (as.map g.unfold) (bs.map g.unfold) ↔
+    RelDomains (fun b a => Sub (g.unfold b) (g.unfold a)) as bs := by
+  induction as generalizing bs with
+  | nil =>
+    cases bs with
+    | nil => exact ⟨fun _ => .nil, fun _ => .nil⟩
+    | cons b bs => constructor <;> intro h <;> cases h
+  | cons a as ih =>
+    cases bs with
+    | nil => constructor <;> intro h <;> cases h
+    | cons b bs =>
+      constructor
+      · intro h
+        cases h with
+        | cons h₁ h₂ => exact .cons h₁ ((ih _).mp h₂)
+      · intro h
+        cases h with
+        | cons h₁ h₂ => exact .cons h₁ ((ih _).mpr h₂)
+
+def GPath.matches (R : Fin n → Fin n → Prop) (p q : GPath n) : Prop :=
+  RelDomains R p.domains q.domains ∧ p.result = q.result
+
+theorem GPath.matches_expand (g : DAG n) (p q : GPath n) :
+    PathLE (p.expand g) (q.expand g) ↔
+    p.matches (fun b a => Sub (g.unfold b) (g.unfold a)) q := by
+  unfold PathLE GPath.expand GPath.matches
+  rw [domain_map_iff]
+
+theorem DAG.sub_iff_gpaths (g : DAG n) (s t : Fin n) :
+    Sub (g.unfold s) (g.unfold t) ↔
+    ∀ q ∈ g.paths t, ∃ p ∈ g.paths s,
+      p.matches (fun b a => Sub (g.unfold b) (g.unfold a)) q := by
+  rw [sub_iff_covers]
+  unfold Covers
+  rw [g.paths_expand s, g.paths_expand t]
+  constructor
+  · intro h q hq
+    obtain ⟨pe, hpe, hm⟩ := h (q.expand g) (List.mem_map.mpr ⟨q, hq, rfl⟩)
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hpe
+    exact ⟨p, hp, (GPath.matches_expand _ _ _).mp hm⟩
+  · intro h qe hqe
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hqe
+    obtain ⟨p, hp, hm⟩ := h q hq
+    exact ⟨p.expand g, List.mem_map.mpr ⟨p, hp, rfl⟩, (GPath.matches_expand _ _ _).mpr hm⟩
+
+/-- A table of negative claims; each selected pair has one target witness. -/
+def ValidNeg (g : DAG n) (R : Fin n → Fin n → Prop) : Prop :=
+  ∀ s t, R s t → ∃ q ∈ g.paths t, ∀ p ∈ g.paths s,
+    ¬ p.matches (fun b a => ¬ R b a) q
+
+theorem validNeg_sound (g : DAG n) (R : Fin n → Fin n → Prop)
+    (valid : ValidNeg g R) (s t : Fin n) (h : R s t) :
+    ¬ Sub (g.unfold s) (g.unfold t) := by
+  intro actual
+  obtain ⟨q, hq, noMatch⟩ := valid s t h
+  obtain ⟨p, hp, pm⟩ := (g.sub_iff_gpaths s t).mp actual q hq
+  apply noMatch p hp
+  refine ⟨pm.1.monoOn ?_, pm.2⟩
+  intro a ha b hb sub neg
+  exact validNeg_sound g R valid b a neg sub
+termination_by s.val + t.val
+decreasing_by
+  have ha' := g.domain_lt s hp a ha
+  have hb' := g.domain_lt t hq b hb
+  omega
+
+theorem validNeg_complete (g : DAG n) :
+    ValidNeg g (fun s t => ¬ Sub (g.unfold s) (g.unfold t)) := by
+  classical
+  intro s t h
+  rw [g.sub_iff_gpaths] at h
+  apply Classical.byContradiction
+  intro hn
+  apply h
+  intro q hq
+  apply Classical.byContradiction
+  intro hnq
+  apply hn
+  refine ⟨q, hq, ?_⟩
+  intro p hp pm
+  apply hnq
+  exact ⟨p, hp, ⟨pm.1.monoOn (by
+    intro a _ b _ hnn
+    exact Classical.byContradiction hnn), pm.2⟩⟩
+
+theorem nonSub_iff_negative_table (g : DAG n) (s t : Fin n) :
+    ¬ Sub (g.unfold s) (g.unfold t) ↔
+    ∃ R, R s t ∧ ValidNeg g R := by
+  constructor
+  · intro h
+    exact ⟨_, h, validNeg_complete g⟩
+  · rintro ⟨R, h, v⟩
+    exact validNeg_sound g R v s t h
+
+#print axioms nonSub_iff_negative_table
+end BCD
+
+namespace BCD
+
+@[simp] theorem relDomains_nil_nil : RelDomains R [] [] :=
+  .nil
+
+@[simp] theorem relDomains_nil_cons : ¬ RelDomains R [] (b :: bs) := by
+  intro h; cases h
+
+@[simp] theorem relDomains_cons_nil : ¬ RelDomains R (a :: as) [] := by
+  intro h; cases h
+
+@[simp] theorem relDomains_cons_cons :
+    RelDomains R (a :: as) (b :: bs) ↔ R b a ∧ RelDomains R as bs := by
+  constructor
+  · intro h; cases h with | cons h₁ h₂ => exact ⟨h₁, h₂⟩
+  · rintro ⟨h₁, h₂⟩; exact .cons h₁ h₂
+
+/-- Reachability recurrence, with a fixed target word.
+    Memoize (vertex, suffix position) for a polynomial-time implementation. -/
+def DAG.matchB (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (i : Fin n) (ds : List (Fin n)) (a : Nat) : Bool :=
+  match h : g.node i with
+  | .atom b => ds.isEmpty && (b == a)
+  | .top => false
+  | .meet l r => g.matchB ok l ds a || g.matchB ok r ds a
+  | .arr l r => match ds with
+    | [] => false
+    | d :: rest => ok d l && g.matchB ok r rest a
+termination_by i.val
+decreasing_by
+  all_goals
+    have h' := g.descending i
+    rw [h] at h'
+    first | exact h'.1 | exact h'.2
+
+theorem DAG.matchB_iff (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (i : Fin n) (ds : List (Fin n)) (a : Nat) :
+    g.matchB ok i ds a = true ↔
+    ∃ p ∈ g.paths i, p.matches (fun b a => ok b a = true) ⟨ds, a⟩ := by
+  rw [DAG.matchB.eq_def, DAG.paths.eq_def]
+  split <;> rename_i h
+  · rename_i b
+    cases ds <;> simp [GPath.matches]
+  · simp
+  · rename_i l r
+    rw [Bool.or_eq_true, g.matchB_iff ok l ds a, g.matchB_iff ok r ds a]
+    constructor
+    · rintro (⟨p, hp, hm⟩ | ⟨p, hp, hm⟩)
+      · exact ⟨p, List.mem_append_left _ hp, hm⟩
+      · exact ⟨p, List.mem_append_right _ hp, hm⟩
+    · rintro ⟨p, hp, hm⟩
+      rcases List.mem_append.mp hp with h | h
+      · exact Or.inl ⟨p, h, hm⟩
+      · exact Or.inr ⟨p, h, hm⟩
+  · rename_i l r
+    cases ds with
+    | nil =>
+      simp only [Bool.false_eq_true, false_iff]
+      rintro ⟨p,hp,hm⟩
+      obtain ⟨q, _, rfl⟩ := List.mem_map.mp hp
+      exact relDomains_cons_nil hm.1
+    | cons d rest =>
+      rw [Bool.and_eq_true, g.matchB_iff ok r rest a]
+      constructor
+      · rintro ⟨hd, p, hp, hm⟩
+        exact ⟨p.prepend l, List.mem_map.mpr ⟨p, hp, rfl⟩, ⟨.cons hd hm.1, hm.2⟩⟩
+      · rintro ⟨p, hp, hm⟩
+        obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+        have ht := relDomains_cons_cons.mp hm.1
+        exact ⟨ht.1, q, hq, ⟨ht.2, hm.2⟩⟩
+termination_by i.val
+decreasing_by
+  all_goals
+    have hh := g.descending i
+    simp_all
+
+theorem relDomains_eq (as bs : List α) :
+    RelDomains (fun b a => b = a) as bs ↔ as = bs := by
+  induction as generalizing bs with
+  | nil => cases bs <;> simp
+  | cons a as ih =>
+    cases bs with
+    | nil => simp
+    | cons b bs => simp [ih, eq_comm]
+
+theorem DAG.pathMemberB_iff (g : DAG n) (i : Fin n) (q : GPath n) :
+    g.matchB (fun a b => decide (a = b)) i q.domains q.result = true ↔
+    q ∈ g.paths i := by
+  rw [DAG.matchB_iff]
+  constructor
+  · rintro ⟨p, hp, hm⟩
+    have hd : p.domains = q.domains :=
+      (relDomains_eq _ _).mp (hm.1.monoOn (by intro a _ b _ h; exact of_decide_eq_true h))
+    have he : p = q := by
+      cases p; cases q; simp_all [GPath.matches]
+    rwa [he] at hp
+  · intro h
+    refine ⟨q,h,?_,rfl⟩
+    apply RelDomains.monoOn ((relDomains_eq _ _).mpr rfl)
+    intro a _ b _ h
+    exact decide_eq_true h
+
+abbrev Table (n : Nat) := Fin n → Fin n → Option (GPath n)
+
+def Table.flag (c : Table n) (s t : Fin n) : Bool := (c s t).isSome
+
+def checkEntry (g : DAG n) (c : Table n) (s t : Fin n) : Bool :=
+  match c s t with
+  | none => true
+  | some q =>
+    g.matchB (fun a b => decide (a = b)) t q.domains q.result &&
+      !(g.matchB (fun b a => !(c.flag b a)) s q.domains q.result)
+
+def checkTable (g : DAG n) (c : Table n) : Bool :=
+  (List.finRange n).all (fun s => (List.finRange n).all (fun t => checkEntry g c s t))
+
+theorem checkEntry_some (g : DAG n) (c : Table n) (s t : Fin n)
+    (he : c s t = some q) :
+    checkEntry g c s t = true ↔ q ∈ g.paths t ∧
+      ∀ p ∈ g.paths s, ¬ p.matches (fun b a => c.flag b a = false) q := by
+  unfold checkEntry
+  rw [he]
+  simp only [Bool.and_eq_true, DAG.pathMemberB_iff, Bool.not_eq_true']
+  constructor
+  · rintro ⟨hq, hn⟩
+    refine ⟨hq, ?_⟩
+    intro p hp hm
+    have hyes : g.matchB (fun b a => !(c.flag b a)) s q.domains q.result = true :=
+      (g.matchB_iff _ _ _ _).mpr ⟨p,hp,⟨hm.1.monoOn (by
+        intro a _ b _ h
+        simp [h]), hm.2⟩⟩
+    simp_all
+  · rintro ⟨hq, hn⟩
+    refine ⟨hq, ?_⟩
+    cases hb : g.matchB (fun b a => !(c.flag b a)) s q.domains q.result with
+    | false => rfl
+    | true =>
+      obtain ⟨p, hp, hm⟩ := (g.matchB_iff _ _ _ _).mp hb
+      exact False.elim (hn p hp ⟨hm.1.monoOn (by intro a _ b _ h; simpa using h), hm.2⟩)
+
+theorem checkTable_iff (g : DAG n) (c : Table n) :
+    checkTable g c = true ↔ ∀ s t, checkEntry g c s t = true := by
+  have mem (i : Fin n) : i ∈ List.finRange n := by
+    apply List.mem_iff_getElem.mpr
+    refine ⟨i.val, by simpa using i.isLt, ?_⟩
+    rw [List.getElem_finRange]
+    exact Fin.ext rfl
+  simp [checkTable, List.all_eq_true, mem]
+
+theorem checkTable_sound (g : DAG n) (c : Table n)
+    (checked : checkTable g c = true) (s t : Fin n)
+    (flag : c.flag s t = true) : ¬ Sub (g.unfold s) (g.unfold t) := by
+  apply validNeg_sound g (fun s t => c.flag s t = true) ?_ s t flag
+  intro s t hf
+  cases h : c s t with
+  | none => simp [Table.flag, h] at hf
+  | some q =>
+    have he := (checkTable_iff g c).mp checked s t
+    obtain ⟨hq, hn⟩ := (checkEntry_some g c s t h).mp he
+    refine ⟨q, hq, ?_⟩
+    intro p hp hm
+    exact hn p hp ⟨hm.1.monoOn (by intro a _ b _ h; simpa using h), hm.2⟩
+
+#print axioms checkTable_sound
+end BCD
+
+namespace BCD
+
+theorem DAG.path_length_le (g : DAG n) (i : Fin n) {p : GPath n}
+    (hp : p ∈ g.paths i) : p.domains.length ≤ i.val := by
+  rw [DAG.paths.eq_def] at hp
+  split at hp <;> rename_i h
+  · simp at hp
+    subst p
+    simp
+  · simp at hp
+  · rename_i l r
+    have hh := g.descending i
+    rw [h] at hh
+    rcases List.mem_append.mp hp with hl | hr
+    · exact Nat.le_trans (g.path_length_le l hl) (Nat.le_of_lt hh.1)
+    · exact Nat.le_trans (g.path_length_le r hr) (Nat.le_of_lt hh.2)
+  · rename_i l r
+    have hh := g.descending i
+    rw [h] at hh
+    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hp
+    have qlen := g.path_length_le r hq
+    simp [GPath.prepend]
+    omega
+termination_by i.val
+decreasing_by
+  all_goals simp_all
+
+noncomputable def canonicalTable (g : DAG n) : Table n := by
+  classical
+  exact fun s t =>
+    if h : ¬ Sub (g.unfold s) (g.unfold t) then
+      some (Classical.choose (validNeg_complete g s t h))
+    else none
+
+theorem canonicalTable_flag (g : DAG n) (s t : Fin n) :
+    (canonicalTable g).flag s t = true ↔ ¬ Sub (g.unfold s) (g.unfold t) := by
+  classical
+  by_cases h : ¬ Sub (g.unfold s) (g.unfold t) <;> simp [canonicalTable, Table.flag, h]
+
+theorem checkTable_complete (g : DAG n) :
+    checkTable g (canonicalTable g) = true := by
+  classical
+  apply (checkTable_iff _ _).mpr
+  intro s t
+  by_cases h : ¬ Sub (g.unfold s) (g.unfold t)
+  · have he : canonicalTable g s t = some (Classical.choose (validNeg_complete g s t h)) := by
+      simp [canonicalTable, h]
+    apply (checkEntry_some g _ s t he).mpr
+    have spec := Classical.choose_spec (validNeg_complete g s t h)
+    refine ⟨spec.1, ?_⟩
+    intro p hp hm
+    apply spec.2 p hp
+    refine ⟨hm.1.monoOn ?_, hm.2⟩
+    intro a _ b _ hf hn
+    have hh := (canonicalTable_flag g b a).mpr hn
+    simp_all
+  · simp [checkEntry, canonicalTable, h]
+
+theorem nonSub_iff_checked_table (g : DAG n) (s t : Fin n) :
+    ¬ Sub (g.unfold s) (g.unfold t) ↔
+    ∃ c : Table n, c.flag s t = true ∧ checkTable g c = true := by
+  constructor
+  · intro h
+    exact ⟨canonicalTable g, (canonicalTable_flag _ _ _).mpr h, checkTable_complete g⟩
+  · rintro ⟨c, h, hc⟩
+    exact checkTable_sound g c hc s t h
+
+#print axioms nonSub_iff_checked_table
+#print axioms DAG.path_length_le
+
+end BCD
+
+namespace BCD
+
+abbrev Pattern := List (Option Bool)
+
+def bitTy (b : Bool) : Ty := .atom (if b then 1 else 0)
+def terminalTy : Ty := .atom 2
+
+def wordPath (w : List Bool) : Path := ⟨w.map bitTy, 2⟩
+
+def box : Pattern → Ty
+  | [] => terminalTy
+  | some b :: rest => bitTy b ⇒ box rest
+  | none :: rest => (bitTy false ⇒ box rest) ∩ (bitTy true ⇒ box rest)
+
+def Fits : Pattern → List Bool → Prop
+  | [], [] => True
+  | p :: ps, b :: bs => (p = none ∨ p = some b) ∧ Fits ps bs
+  | _, _ => False
+
+def words : Pattern → List (List Bool)
+  | [] => [[]]
+  | some b :: rest => (words rest).map (List.cons b)
+  | none :: rest => (words rest).map (List.cons false) ++ (words rest).map (List.cons true)
+
+theorem words_fits (p : Pattern) (w : List Bool) :
+    w ∈ words p ↔ Fits p w := by
+  induction p generalizing w with
+  | nil => cases w <;> simp [words, Fits]
+  | cons p ps ih =>
+    cases p with
+    | none =>
+      cases w with
+      | nil => simp [words, Fits]
+      | cons b bs =>
+        cases b <;> simp [words, Fits, ih]
+    | some p =>
+      cases w with
+      | nil => simp [words, Fits]
+      | cons b bs =>
+        cases p <;> cases b <;> simp [words, Fits, ih]
+
+theorem paths_box (p : Pattern) :
+    paths (box p) = (words p).map wordPath := by
+  induction p with
+  | nil => rfl
+  | cons p ps ih =>
+    cases p with
+    | none =>
+      simp only [box, paths, words, ih, List.map_append, List.map_map]
+      rfl
+    | some b =>
+      simp only [box, paths, words, ih, List.map_map]
+      rfl
+
+theorem atom_sub_atom (i j : Nat) : Sub (.atom i) (.atom j) ↔ i = j := by
+  constructor
+  · intro h
+    obtain ⟨p,hp,hm⟩ := sub_covers h ⟨[], j⟩ (by simp [paths])
+    simp [paths] at hp
+    subst p
+    exact hm.2
+  · intro e; subst j; exact .refl _
+
+theorem bit_sub_bit (a b : Bool) : Sub (bitTy a) (bitTy b) ↔ a = b := by
+  cases a <;> cases b <;> simp [bitTy, atom_sub_atom]
+
+theorem word_domains_iff (x y : List Bool) :
+    DomainsLE (x.map bitTy) (y.map bitTy) ↔ x = y := by
+  induction x generalizing y with
+  | nil =>
+    cases y with
+    | nil => exact ⟨fun _ => rfl, fun _ => .nil⟩
+    | cons b bs => constructor <;> intro h <;> cases h
+  | cons a as ih =>
+    cases y with
+    | nil => constructor <;> intro h <;> cases h
+    | cons b bs =>
+      constructor
+      · intro h
+        cases h with
+        | cons h₁ h₂ =>
+          have e := (bit_sub_bit _ _).mp h₁
+          have e' := (ih _).mp h₂
+          subst b; subst bs; rfl
+      · intro e
+        cases e
+        exact domains_refl _
+
+theorem word_path_match_iff (x y : List Bool) :
+    PathLE (wordPath x) (wordPath y) ↔ x = y := by
+  simp [PathLE, wordPath, word_domains_iff]
+
+theorem match_box_iff (pat : Pattern) (w : List Bool) :
+    (∃ p ∈ paths (box pat), PathLE p (wordPath w)) ↔ Fits pat w := by
+  rw [paths_box]
+  constructor
+  · rintro ⟨p,hp,hm⟩
+    obtain ⟨v,hv,rfl⟩ := List.mem_map.mp hp
+    have e := (word_path_match_iff v w).mp hm
+    subst v
+    exact (words_fits _ _).mp hv
+  · intro h
+    exact ⟨wordPath w, List.mem_map.mpr ⟨w, (words_fits _ _).mpr h, rfl⟩, PathLE.refl _⟩
+
+/-- The dummy atom has a different result from every encoded word.
+    This makes even the empty union representable without using ω. -/
+def boxes : List Pattern → Ty
+  | [] => .atom 0
+  | p :: ps => box p ∩ boxes ps
+
+theorem match_boxes_iff (ps : List Pattern) (w : List Bool) :
+    (∃ p ∈ paths (boxes ps), PathLE p (wordPath w)) ↔
+    ∃ pat ∈ ps, Fits pat w := by
+  induction ps with
+  | nil =>
+    constructor
+    · rintro ⟨p,hp,hm⟩
+      simp [boxes, paths] at hp
+      subst p
+      have he := hm.2
+      simp [wordPath] at he
+    · simp
+  | cons pat ps ih =>
+    constructor
+    · rintro ⟨p,hp,hm⟩
+      rcases List.mem_append.mp hp with h | h
+      · exact ⟨pat, by simp, (match_box_iff _ _).mp ⟨p,h,hm⟩⟩
+      · obtain ⟨q,hq,hf⟩ := ih.mp ⟨p,h,hm⟩
+        exact ⟨q, by simp [hq], hf⟩
+    · rintro ⟨q,hq,hf⟩
+      rcases List.mem_cons.mp hq with rfl | hq
+      · obtain ⟨p,hp,hm⟩ := (match_box_iff _ _).mpr hf
+        exact ⟨p,List.mem_append_left _ hp,hm⟩
+      · obtain ⟨p,hp,hm⟩ := ih.mpr ⟨q,hq,hf⟩
+        exact ⟨p,List.mem_append_right _ hp,hm⟩
+
+theorem fits_all (n : Nat) (w : List Bool) :
+    Fits (List.replicate n none) w ↔ w.length = n := by
+  induction n generalizing w with
+  | zero => cases w <;> simp [Fits]
+  | succ n ih => cases w <;> simp [List.replicate_succ, Fits, ih]
+
+/-- Semantic exactness of the reduction, using the falsifying box of each clause. -/
+theorem box_coverage_reduction (ps : List Pattern) (n : Nat) :
+    Sub (boxes ps) (box (List.replicate n none)) ↔
+    ∀ w : List Bool, w.length = n → ∃ pat ∈ ps, Fits pat w := by
+  rw [sub_iff_covers]
+  unfold Covers
+  rw [paths_box]
+  constructor
+  · intro h w hw
+    have hw' := (words_fits _ _).mpr ((fits_all _ _).mpr hw)
+    exact (match_boxes_iff _ _).mp (h _ (List.mem_map.mpr ⟨w,hw',rfl⟩))
+  · intro h q hq
+    obtain ⟨w,hw,rfl⟩ := List.mem_map.mp hq
+    exact (match_boxes_iff _ _).mpr (h w ((fits_all _ _).mp ((words_fits _ _).mp hw)))
+
+/-- Each optional bit is the value that falsifies the corresponding literal.
+    A clause is satisfied when at least one present literal differs. -/
+def ClauseSat : Pattern → List Bool → Prop
+  | [], _ => False
+  | _, [] => False
+  | p :: ps, b :: bs => (∃ v, p = some v ∧ b ≠ v) ∨ ClauseSat ps bs
+
+theorem fits_iff_falsifies (p : Pattern) (w : List Bool)
+    (len : p.length = w.length) : Fits p w ↔ ¬ ClauseSat p w := by
+  induction p generalizing w with
+  | nil =>
+    cases w with
+    | nil => simp [Fits, ClauseSat]
+    | cons b bs => simp at len
+  | cons p ps ih =>
+    cases w with
+    | nil => simp at len
+    | cons b bs =>
+      have hlen : ps.length = bs.length := by simpa using len
+      cases p with
+      | none => simp [Fits, ClauseSat, ih _ hlen]
+      | some v => cases v <;> cases b <;> simp [Fits, ClauseSat, ih _ hlen]
+
+def CNFUnsat (ps : List Pattern) (n : Nat) : Prop :=
+  ∀ w : List Bool, w.length = n → ¬ (∀ pat ∈ ps, ClauseSat pat w)
+
+/-- Full logical correctness for the rectangular encoding of CNF.
+    Normalizing duplicate literals, dropping tautological clauses and
+    writing their falsifying patterns is a polynomial-time preprocessing. -/
+theorem cnf_reduction (ps : List Pattern) (n : Nat)
+    (wellFormed : ∀ p ∈ ps, p.length = n) :
+    Sub (boxes ps) (box (List.replicate n none)) ↔ CNFUnsat ps n := by
+  classical
+  rw [box_coverage_reduction]
+  constructor
+  · intro h w hw hall
+    obtain ⟨p,hp,hf⟩ := h w hw
+    exact ((fits_iff_falsifies p w ((wellFormed p hp).trans hw.symm)).mp hf) (hall p hp)
+  · intro h w hw
+    apply Classical.byContradiction
+    intro no
+    apply h w hw
+    intro p hp
+    apply Classical.byContradiction
+    intro hs
+    apply no
+    exact ⟨p,hp,(fits_iff_falsifies p w ((wellFormed p hp).trans hw.symm)).mpr hs⟩
+
+#print axioms cnf_reduction
+end BCD
+
+namespace BCD
+
+/-- A compact topological DAG encoding: each instruction adds one vertex.
+    Operand offsets refer backwards into previously created vertices;
+    offset 0 denotes the latest vertex, not a copied type. -/
+inductive Instr where
+  | atom : Nat → Instr
+  | arr : Nat → Nat → Instr
+  | meet : Nat → Nat → Instr
+deriving Repr, DecidableEq
+
+def Instr.valid (i : Instr) (n : Nat) : Prop :=
+  match i with
+  | .atom _ => True
+  | .arr a b | .meet a b => a < n ∧ b < n
+
+def Instr.eval (i : Instr) (st : List Ty) : Ty :=
+  let get := fun n => st[n]?.getD Ty.top
+  match i with
+  | .atom a => .atom a
+  | .arr a b => .arr (get a) (get b)
+  | .meet a b => .meet (get a) (get b)
+
+def exec : List Instr → List Ty → List Ty
+  | [], st => st
+  | i :: is, st => exec is (i.eval st :: st)
+
+def CodeValid : List Instr → Nat → Prop
+  | [], _ => True
+  | i :: is, n => i.valid n ∧ CodeValid is (n + 1)
+
+theorem exec_append (a b : List Instr) (st : List Ty) :
+    exec (a ++ b) st = exec b (exec a st) := by
+  induction a generalizing st with
+  | nil => rfl
+  | cons i is ih => simp [exec, ih]
+
+theorem codeValid_append (a b : List Instr) (n : Nat) :
+    CodeValid (a ++ b) n ↔ CodeValid a n ∧ CodeValid b (n + a.length) := by
+  induction a generalizing n with
+  | nil => simp [CodeValid]
+  | cons i is ih =>
+    simp [CodeValid, ih, Nat.add_assoc, Nat.add_comm 1]
+    exact and_assoc.symm
+
+theorem codeValid_mono (a : List Instr) (n m : Nat) (h : n ≤ m) :
+    CodeValid a n → CodeValid a m := by
+  induction a generalizing n m with
+  | nil => simp [CodeValid]
+  | cons i is ih =>
+    change i.valid n ∧ CodeValid is (n+1) → i.valid m ∧ CodeValid is (m+1)
+    rintro ⟨hi, hs⟩
+    refine ⟨?_, ih (n+1) (m+1) (by omega) hs⟩
+    cases i <;> simp_all [Instr.valid] <;> omega
+
+theorem exec_suffix (code : List Instr) (st : List Ty) :
+    ∃ pre, exec code st = pre ++ st ∧ pre.length = code.length := by
+  induction code generalizing st with
+  | nil => exact ⟨[],rfl,rfl⟩
+  | cons i is ih =>
+    obtain ⟨pre, he, hlen⟩ := ih (i.eval st :: st)
+    exact ⟨pre ++ [i.eval st], by simp [exec, he], by simp [hlen]⟩
+
+theorem exec_old_lookup (code : List Instr) (st : List Ty) (j : Nat) :
+    (exec code st)[code.length + j]? = st[j]? := by
+  obtain ⟨pre, he, hlen⟩ := exec_suffix code st
+  rw [he, ← hlen]
+  rw [List.getElem?_append_right (by omega)]
+  congr 1
+  omega
+
+/-- Each fixed coordinate adds two instructions; a free coordinate adds five.
+    Both arrows of a free coordinate point to one already-created tail. -/
+def boxCode : Pattern → List Instr
+  | [] => [.atom 2]
+  | some b :: rest => boxCode rest ++ [.atom (if b then 1 else 0), .arr 0 1]
+  | none :: rest => boxCode rest ++ [.atom 0, .arr 0 1, .atom 1, .arr 0 3, .meet 2 0]
+
+theorem boxCode_nonempty (p : Pattern) : 1 ≤ (boxCode p).length := by
+  induction p with
+  | nil => simp [boxCode]
+  | cons p ps ih =>
+    cases p <;> simp [boxCode] <;> omega
+
+theorem boxCode_size (p : Pattern) : (boxCode p).length ≤ 5*p.length + 1 := by
+  induction p with
+  | nil => simp [boxCode]
+  | cons p ps ih =>
+    cases p <;> simp [boxCode] <;> omega
+
+theorem boxCode_valid (p : Pattern) (n : Nat) : CodeValid (boxCode p) n := by
+  induction p with
+  | nil => simp [boxCode, CodeValid, Instr.valid]
+  | cons p ps ih =>
+    have hn := boxCode_nonempty ps
+    cases p <;> simp [boxCode, codeValid_append, ih, CodeValid, Instr.valid] <;> omega
+
+theorem boxCode_eval (p : Pattern) (st : List Ty) :
+    ∃ tail, exec (boxCode p) st = box p :: tail := by
+  induction p with
+  | nil => exact ⟨st,rfl⟩
+  | cons p ps ih =>
+    obtain ⟨tail, ht⟩ := ih
+    cases p with
+    | none =>
+      rw [boxCode, exec_append, ht]
+      exact ⟨(bitTy true ⇒ box ps) :: bitTy true :: (bitTy false ⇒ box ps) ::
+        bitTy false :: box ps :: tail, rfl⟩
+    | some b =>
+      rw [boxCode, exec_append, ht]
+      exact ⟨bitTy b :: box ps :: tail, rfl⟩
+
+def boxesCode : List Pattern → List Instr
+  | [] => [.atom 0]
+  | p :: ps => boxesCode ps ++ boxCode p ++ [.meet 0 (boxCode p).length]
+
+theorem boxesCode_nonempty (ps : List Pattern) : 1 ≤ (boxesCode ps).length := by
+  induction ps with
+  | nil => simp [boxesCode]
+  | cons p ps ih => simp [boxesCode] <;> omega
+
+theorem boxesCode_valid (ps : List Pattern) (n : Nat) : CodeValid (boxesCode ps) n := by
+  induction ps with
+  | nil => simp [boxesCode, CodeValid, Instr.valid]
+  | cons p ps ih =>
+    have h₁ := boxCode_nonempty p
+    have h₂ := boxesCode_nonempty ps
+    simp [boxesCode, codeValid_append, ih, boxCode_valid, CodeValid, Instr.valid]
+    omega
+
+theorem boxesCode_eval (ps : List Pattern) (st : List Ty) :
+    ∃ tail, exec (boxesCode ps) st = boxes ps :: tail := by
+  induction ps with
+  | nil => exact ⟨st,rfl⟩
+  | cons p ps ih =>
+    obtain ⟨tail, he⟩ := ih
+    rw [boxesCode, exec_append, exec_append, he]
+    have old := exec_old_lookup (boxCode p) (boxes ps :: tail) 0
+    simp at old
+    obtain ⟨ts, ht⟩ := boxCode_eval p (boxes ps :: tail)
+    rw [ht] at old ⊢
+    refine ⟨box p :: ts, ?_⟩
+    simp [exec, Instr.eval, boxes, old]
+
+theorem boxesCode_size (ps : List Pattern) (n : Nat)
+    (h : ∀ p ∈ ps, p.length = n) :
+    (boxesCode ps).length ≤ 1 + ps.length * (5*n + 2) := by
+  induction ps with
+  | nil => simp [boxesCode]
+  | cons p ps ih =>
+    have h₁ := boxCode_size p
+    have h₂ := ih (fun p hp => h p (by simp [hp]))
+    have hp := h p (by simp)
+    rw [hp] at h₁
+    calc
+      (boxesCode (p :: ps)).length = (boxesCode ps).length + (boxCode p).length + 1 := by simp [boxesCode, Nat.add_assoc]
+      _ ≤ (1 + ps.length * (5*n + 2)) + (5*n+1) + 1 :=
+        Nat.add_le_add_right (Nat.add_le_add h₂ h₁) 1
+      _ = 1 + (p :: ps).length * (5*n + 2) := by
+        simp only [List.length_cons, Nat.succ_mul]
+        generalize ps.length * (5*n + 2) = k
+        omega
+
+/-- The output of the compact encoding has the required subtyping semantics. -/
+theorem compact_cnf_reduction (ps : List Pattern) (n : Nat)
+    (wf : ∀ p ∈ ps, p.length = n) :
+    CodeValid (boxesCode ps) 0 ∧ CodeValid (boxCode (List.replicate n none)) 0 ∧
+    (boxesCode ps).length ≤ 1 + ps.length * (5*n + 2) ∧
+    (boxCode (List.replicate n none)).length ≤ 5*n+1 ∧
+    (Sub ((exec (boxesCode ps) []).headD Ty.top)
+        ((exec (boxCode (List.replicate n none)) []).headD Ty.top) ↔ CNFUnsat ps n) := by
+  refine ⟨boxesCode_valid _ _, boxCode_valid _ _, boxesCode_size _ _ wf, ?_, ?_⟩
+  · simpa using boxCode_size (List.replicate n (none : Option Bool))
+  · obtain ⟨left, hl⟩ := boxesCode_eval ps []
+    obtain ⟨right, hr⟩ := boxCode_eval (List.replicate n none) []
+    rw [hl, hr]
+    exact cnf_reduction ps n wf
+
+#print axioms compact_cnf_reduction
+end BCD
+
+namespace BCD
+
+/-- The polynomial tabulation used by the verifier. Only positions 0..ds.length
+    are accessed. In a serialized table these are explicit Boolean cells. -/
+abbrev Grid (n : Nat) := Fin n → Nat → Bool
+
+def gridStep (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n) (i : Fin n) (j : Nat) : Bool :=
+  match h : g.node i with
+  | .atom b => (ds.drop j).isEmpty && (b == a)
+  | .top => false
+  | .meet l r => M l j || M r j
+  | .arr l r => match ds.drop j with
+    | [] => false
+    | d :: _ => ok d l && M r (j+1)
+
+def GridValid (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n) : Prop :=
+  ∀ i j, j ≤ ds.length → M i j = gridStep g ok ds a M i j
+
+theorem grid_denotes (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n)
+    (valid : GridValid g ok ds a M) (i : Fin n) (j : Nat) (hj : j ≤ ds.length) :
+    M i j = g.matchB ok i (ds.drop j) a := by
+  rw [valid i j hj, DAG.matchB.eq_def]
+  unfold gridStep
+  split <;> rename_i h
+  · rfl
+  · rfl
+  · rename_i l r
+    rw [grid_denotes g ok ds a M valid l j hj, grid_denotes g ok ds a M valid r j hj]
+  · rename_i l r
+    cases he : ds.drop j with
+    | nil => rfl
+    | cons d rest =>
+      have hlen := congrArg List.length he
+      rw [List.length_drop] at hlen
+      have hj' : j+1 ≤ ds.length := by simp at hlen; omega
+      have hdrop : ds.drop (j+1) = rest := by
+        rw [← List.drop_drop, he]
+        rfl
+      rw [grid_denotes g ok ds a M valid r (j+1) hj', hdrop]
+termination_by i.val
+decreasing_by
+  all_goals
+    have hh := g.descending i
+    simp_all
+
+def canonicalGrid (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) : Grid n :=
+  fun i j => g.matchB ok i (ds.drop j) a
+
+theorem canonicalGrid_valid (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) :
+    GridValid g ok ds a (canonicalGrid g ok ds a) := by
+  intro i j _
+  unfold canonicalGrid
+  rw [DAG.matchB.eq_def]
+  unfold gridStep
+  split
+  · rfl
+  · rfl
+  · rfl
+  · cases h : ds.drop j with
+    | nil => rfl
+    | cons d rest =>
+      have hdrop : ds.drop (j+1) = rest := by
+        rw [← List.drop_drop, h]
+        rfl
+      simp [hdrop]
+
+/-- All cells are checked once. It is also possible to construct the grid
+    deterministically by increasing vertex order using exactly this recurrence. -/
+def checkGrid (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n) : Bool :=
+  (List.finRange n).all (fun i => (List.range (ds.length+1)).all (fun j =>
+    M i j == gridStep g ok ds a M i j))
+
+theorem checkGrid_iff (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n) :
+    checkGrid g ok ds a M = true ↔ GridValid g ok ds a M := by
+  have mem (i : Fin n) : i ∈ List.finRange n := by
+    apply List.mem_iff_getElem.mpr
+    refine ⟨i.val, by simp, ?_⟩
+    rw [List.getElem_finRange]
+    exact Fin.ext rfl
+  simp [checkGrid, List.all_eq_true, mem, GridValid, Nat.lt_succ_iff]
+
+theorem checkedGrid_exact (g : DAG n) (ok : Fin n → Fin n → Bool)
+    (ds : List (Fin n)) (a : Nat) (M : Grid n)
+    (h : checkGrid g ok ds a M = true) (i : Fin n) :
+    M i 0 = g.matchB ok i ds a := by
+  simpa using grid_denotes g ok ds a M ((checkGrid_iff _ _ _ _ _).mp h) i 0 (by omega)
+
+#print axioms checkedGrid_exact
+#print axioms canonicalGrid_valid
+end BCD
+
+namespace BCD.Example
+
+/-- Nodes: 0=a0, 1=a1, 2=r, 3=a0→r, 4=a1→r. -/
+def exampleNode (i : Fin 5) : Node 5 :=
+  if i.val = 0 then .atom 0
+  else if i.val = 1 then .atom 1
+  else if i.val = 2 then .atom 2
+  else if i.val = 3 then .arr 0 2
+  else .arr 1 2
+
+def exampleGraph : DAG 5 where
+  node := exampleNode
+  descending := by
+    intro i
+    have hi := i.isLt
+    have hs : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 ∨ i.val = 4 := by omega
+    rcases hs with h | h | h | h | h <;> simp [exampleNode, h]
+
+def exampleCertificate : Table 5 := fun s t =>
+  if s.val = 1 ∧ t.val = 0 then some ⟨[], 0⟩
+  else if s.val = 3 ∧ t.val = 4 then some ⟨[1], 2⟩
+  else none
+
+def incompleteCertificate : Table 5 := fun s t =>
+  if s.val = 3 ∧ t.val = 4 then some ⟨[1], 2⟩
+  else none
+
+def forgedCertificate : Table 5 := fun s t =>
+  if s.val = 2 ∧ t.val = 2 then some ⟨[], 2⟩
+  else exampleCertificate s t
+
+-- Controls: genuine negative table, missing domain entry, falsely negative reflexive pair.
+#eval checkTable exampleGraph exampleCertificate
+#eval checkTable exampleGraph incompleteCertificate
+#eval checkTable exampleGraph forgedCertificate
+
+-- A one-clause example with two variables, via the compact encoding.
+#eval (boxesCode [[some false, some false]]).length
+#eval (boxCode [none,none]).length
+
+end BCD.Example

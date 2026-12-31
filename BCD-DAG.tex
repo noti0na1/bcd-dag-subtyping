@@ -1,0 +1,511 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=28mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+\usepackage{listings}
+\usepackage{xcolor}
+\hypersetup{colorlinks=true,urlcolor=blue!55!black,linkcolor=blue!55!black,citecolor=blue!55!black}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\sub}{\mathrel{\leq_{\mathrm{BCD}}}}
+\newcommand{\ns}{\mathrel{\not\leq_{\mathrm{BCD}}}}
+\newcommand{\paths}{\operatorname{paths}}
+\newcommand{\size}{\operatorname{size}}
+\newcommand{\NP}{\mathrm{NP}}
+\newcommand{\coNP}{\mathrm{coNP}}
+\newcommand{\true}{\mathsf{true}}
+\newcommand{\false}{\mathsf{false}}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,rulecolor=\color{black!25}}
+\title{The Complexity of BCD Subtyping\\on Finite Shared Syntax Graphs}
+\author{Research note and Lean companion}
+\date{31 December 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Standard Barendregt--Coppo--Dezani (BCD) intersection subtyping
+has polynomial-time algorithms when the inputs are explicit syntax
+trees. We show that changing only the input representation to finite
+acyclic constructor graphs makes the decision problem
+\(\coNP\)-complete, including the calculus with the universal type
+\(\omega\). Hardness already holds for a fixed three-atom signature,
+with atomic arrow domains and without \(\omega\). The lower bound
+encodes clause-falsifying binary words using shared arrow tails.
+For the upper bound, a polynomial-size table of failed node-pair
+comparisons, one target path per entry, certifies non-subtyping.
+The check is sound because every domain comparison has strictly
+smaller height. We give a complete paper proof, a compact input
+construction, and a Lean 4 development of the key mathematical
+claims. The result is about the decision cost of shared input, not
+the size of a synthesized witness, recursive types, or the open
+complexity classification of ordinary tree-represented BCD subtyping.
+\end{abstract}
+
+\section{Problem and motivation}
+Applications of intersection types commonly represent types by shared
+objects, hash-consed nodes, or directed acyclic graphs (DAGs).
+The classical BCD type preorder is insensitive to whether a type was
+written as a tree or as a shared graph: we interpret a graph by
+unfolding it. The computational cost, however, depends on the
+representation.
+
+For explicit trees, Dudenhefner, Martens and Rehof~\cite{dmr}
+give a quadratic-time algorithm for BCD subtyping. Laurent's
+LICS 2026 article~\cite{laurent}, Section 4.5 and Appendix B,
+discusses the still-open exact complexity of this ordinary
+tree-represented problem. Here we ask a separate question.
+
+\begin{theorem}[Main result]\label{thm:main}
+Let $S,T$ be finite types in standard BCD, represented by finite
+acyclic constructor graphs with explicitly listed vertices.
+Deciding $S\sub T$ is $\coNP$-complete under polynomial-time
+many-one reductions. This remains true without $\omega$ and with
+only distinct atomic arrow domains.
+\end{theorem}
+
+Throughout, subtyping is ground: type atoms are rigid symbols,
+not variables to be solved for. Cyclic graphs and type-level
+fixpoints are excluded. We make no claim of priority; the approach
+uses classical BCD path decomposition and a familiar automata-style
+encoding of falsifying assignments.
+
+\section{Declarative BCD and graph representation}
+\subsection{Types and subtyping}
+We use the grammar
+\[
+  A,B ::= a \mid \omega \mid A\cap B \mid A\to B,
+\]
+where atoms $a$ are names with no primitive subtyping between
+distinct names. The \emph{least} preorder $\sub$ closed under the
+following rules is the standard BCD relation. The arrow into
+$\omega$ rule here is equivalent to the usual $\omega\sub\omega\to\omega$
+in the presence of arrow contravariance.
+\[
+\begin{array}{c@{\qquad}c}
+\dfrac{}{A\sub A} &
+\dfrac{A\sub B\quad B\sub C}{A\sub C} \\[1.2em]
+\dfrac{}{A\sub\omega} &
+\dfrac{}{\omega\sub A\to\omega} \\[1.2em]
+\dfrac{}{A\cap B\sub A}\quad
+\dfrac{}{A\cap B\sub B} &
+\dfrac{A\sub B\quad A\sub C}{A\sub B\cap C} \\[1.2em]
+\dfrac{B\sub A\quad C\sub D}{A\to C\sub B\to D} &
+\dfrac{}{(A\to B)\cap(A\to C)\sub A\to(B\cap C)} .
+\end{array}
+\]
+In particular, arrow codomains distribute across intersections
+in both directions. We write $A\simeq B$ for mutual subtyping.
+The empty intersection, when used in a proof, denotes $\omega$.
+In the fragment without $\omega$, the two rules mentioning it are
+removed; all types still have at least one path.
+
+\subsection{Acyclic graphs}
+A graph with $N$ vertices has vertex IDs $0,\ldots,N-1$ in
+topological order. Each vertex is labelled:
+\[
+  \mathsf{atom}(a),\quad\mathsf{top},\quad
+  \mathsf{meet}(i,j),\quad\mathsf{arr}(i,j).
+\]
+At vertex $k$, all child IDs satisfy $i,j<k$. Two designated roots
+$s,t$ represent the inputs. Let $U(k)$ be the finite tree obtained
+by unfolding the vertex. Edges may share a child; the two inputs
+can share vertices. The graph is an explicit list of these records,
+not a circuit describing exponentially many vertices. We use
+polynomial-time random access to the list; on a standard Turing
+machine, scanning instead incurs only polynomial overhead.
+The size has at least $N$ symbols, and for fixed atoms it is
+$O(N\log(N+1))$ bits.
+
+\section{A path characterization of BCD}
+A path is a sequence of domain types and a terminal atom, written
+$p=(A_1,\ldots,A_k;a)$. Its type is
+$\langle p\rangle=A_1\to\cdots\to A_k\to a$; when $k=0$
+this denotes $a$. Define
+\[
+\begin{aligned}
+\paths(a)&=\{(\epsilon;a)\},\quad \paths(\omega)=\varnothing,\\
+\paths(A\cap B)&=\paths(A)\cup\paths(B),\\
+\paths(A\to B)&=\{(A\cdot\vec D;b):(\vec D;b)\in\paths(B)\}.
+\end{aligned}
+\]
+Here path collections are finite; duplicates are irrelevant.
+The Lean development uses lists to avoid a finite-set dependency.
+Define $p\preceq q$ for
+$p=(A_1,\ldots,A_k;a)$, $q=(B_1,\ldots,B_l;b)$ by
+\[
+ p\preceq q\quad\Longleftrightarrow\quad
+ k=l\ \wedge\ a=b\ \wedge\ \forall i\in\{1,\ldots,k\},\ B_i\sub A_i.
+\]
+The direction of the comparison on domains matters.
+
+\begin{lemma}[Path characterization]\label{lem:path}
+For arbitrary finite BCD types,
+\[
+ S\sub T\quad\Longleftrightarrow\quad
+ \forall q\in\paths(T)\ \exists p\in\paths(S):p\preceq q.
+\]
+\end{lemma}
+This is the organized-path characterization of~\cite[Defs.~4--5,
+Lemmas~2 and 4, Cor.~1]{dmr}. For clarity, we give a direct proof
+that also explains what is checked in Lean.
+
+\begin{proof}
+For soundness, induct on the declarative derivation of $S\sub T$.
+Reflexivity matches a path to itself, and transitivity composes
+matches using transitivity on domains. The two $\omega$ rules
+have no target paths. Meet elimination chooses the relevant branch,
+and meet introduction dispatches to the corresponding premise.
+For arrow variance $A\to C\sub B\to D$, prepend the pair of
+domains to the given match between paths of $C$ and $D$; the
+domain premise is exactly $B\sub A$. Distributivity has the same
+paths on both sides, so identity matching suffices.
+
+For completeness, we first show by induction on types that
+$p\in\paths(A)$ implies $A\sub\langle p\rangle$.
+Atoms are immediate; meet uses projection followed by transitivity;
+arrow uses reflexive domain variance and the induction hypothesis.
+There is no path of $\omega$. By induction on the path length
+$p\preceq q$ also implies
+$\langle p\rangle\sub\langle q\rangle$ by arrow variance.
+Thus the right-hand side of the claim implies $S\sub\langle q\rangle$
+for every target path $q$.
+
+We need to assemble those comparisons into $S\sub T$. For a
+prefix of domains $\vec D$, set
+$C_{\vec D}(A)=D_1\to\cdots\to D_j\to A$.
+Induction on $\vec D$ gives
+\[
+\begin{split}
+ \omega&\sub C_{\vec D}(\omega),\\
+ C_{\vec D}(A)\cap C_{\vec D}(B)&\sub C_{\vec D}(A\cap B).
+\end{split}
+\]
+The first uses the top-arrow rule and covariance; the second
+uses distributivity and covariance after the prefix's first arrow.
+Now induct on $T$, generalizing the prefix: if
+$S\sub C_{\vec D}(\langle q\rangle)$ for all
+$q\in\paths(T)$, then $S\sub C_{\vec D}(T)$.
+The atom and top cases are immediate from the preceding facts.
+A meet splits the hypotheses and then combines the conclusion
+using meet introduction and the second prefix identity.
+An arrow extends the prefix, so the claim follows recursively
+on its codomain. Taking the empty prefix proves the desired result.
+\end{proof}
+
+The proof also applies to the $\omega$-free fragment: remove the top
+cases and no remaining argument introduces $\omega$.
+In Lean, \texttt{sub\_iff\_covers} proves this characterization
+for the inductive declarative judgment directly rather than
+assuming it as an axiom.
+
+\section{Upper bound: polynomial negative certificates}
+For a graph vertex $i$ define graph paths just as above but record
+\emph{vertex IDs} for domains rather than expanded type trees.
+A graph path follows a meet edge at no cost in its word, follows
+an arrow's codomain edge while recording the domain child ID,
+and terminates at an atom. A top node has no path.
+Unfolding the recorded domain IDs gives exactly the paths of $U(i)$.
+Every recorded domain ID is strictly smaller than $i$; every
+path contains at most $N$ recorded IDs.
+Both facts follow by induction on the topological order.
+
+\subsection{Matching a specified target path without unfolding}
+Let $R\subseteq [N]\times[N]$ be a table of node comparisons
+\emph{claimed to fail}. An unclaimed comparison is treated
+optimistically as allowed. Given a source root $s$ and a
+target word $q=(d_1,\ldots,d_k;a)$, define Boolean states
+$M(i,j)$ for $0\leq j\leq k$, where the first $j$ target labels
+have been consumed. The recurrences are
+\[
+\begin{array}{ll}
+\mathsf{atom}(b): & M(i,j)=[j=k\ \wedge\ b=a],\\
+\mathsf{top}: & M(i,j)=\false,\\
+\mathsf{meet}(l,r): & M(i,j)=M(l,j)\lor M(r,j),\\
+\mathsf{arr}(l,r): &
+M(i,j)=[j<k]\land[(d_{j+1},l)\notin R]\land M(r,j+1).
+\end{array}
+\]
+In the last line, when $j=k$ the value is false and neither
+out-of-range term is evaluated. This table is computable by
+increasing $i$, since children precede parents. Every cell
+has constant fan-in. An induction on $i$ proves that
+$M(s,0)$ holds precisely when some source path matches $q$
+under the optimistic relation.
+
+The same recurrence checks whether $q$ is an actual path of
+the target, by replacing the optimistic domain test by exact
+equality of vertex IDs. Checking one path costs $O(N(k+1))$
+Boolean-state operations, with constant-time table access
+and atom-name comparison (or a preliminary atom interning pass).
+
+\subsection{Certificate and verifier}
+A certificate consists of a Boolean table $R$, together with,
+for every $(u,v)\in R$, a single target path $q_{u,v}$.
+The queried root pair $(s,t)$ must belong to $R$.
+For every selected pair the verifier demands:
+\begin{enumerate}
+\item $q_{u,v}$ is a genuine path of $v$;
+\item no path of $u$ matches it under the optimistic relation,
+      i.e. $M(u,0)=\false$.
+\end{enumerate}
+Reject malformed input graphs, node IDs, labels or paths
+longer than $N$. Crucially, \emph{not} being in $R$ is not
+claimed to prove subtyping. It is simply an overapproximation
+of the set of allowed steps.
+
+\begin{lemma}[Soundness]\label{lem:sound}
+If the verifier accepts, then for every $(u,v)\in R$,
+$U(u)\ns U(v)$.
+\end{lemma}
+\begin{proof}
+Induct on $u+v$. Suppose contrary to the claim that
+$U(u)\sub U(v)$. Since the supplied path $q$ is genuine,
+Lemma~\ref{lem:path} gives a genuine matching source path.
+For each domain comparison on the match, its pair $(d,l)$
+satisfies $d<v$, $l<u$. If $(d,l)\in R$, the induction
+hypothesis would imply $U(d)\ns U(l)$, contradicting the
+fact that this is a genuine match.
+Thus every step of the actual match is permitted by the
+optimistic relation. The recurrence accepts the match,
+contradicting test 2. The induction is well founded even
+though comparisons reverse direction at arrows:
+the sum of IDs strictly decreases.
+\end{proof}
+
+\begin{lemma}[Completeness]\label{lem:complete}
+If $U(s)\ns U(t)$, an accepting certificate exists.
+\end{lemma}
+\begin{proof}
+Choose $R$ to be the set of \emph{all} false ordered node
+comparisons. There are at most $N^2$. For each false pair,
+Lemma~\ref{lem:path} yields an unmatched target path.
+For this particular choice of $R$, the optimistic relation is
+the actual subtype relation on domain vertices; thus every
+matching test rejects as required. The queried pair is included.
+\end{proof}
+
+For size, $R$ has $N^2$ bits. A target path has at most $N$
+domain IDs, plus an atom name (which can be interned);
+at most $O(N^3\log(N+1))$ bits suffice. The certificate
+verifier needs at most two traversals of the $N(k+1)$
+state table per selected pair, so $O(N^4)$ Boolean-state
+operations in total, in addition to reading the graph and
+validating the certificate. This is a generous polynomial
+upper bound, not a lower bound on runtime.
+Lemmas~\ref{lem:sound}--\ref{lem:complete} place
+non-subtyping in $\NP$ and subtyping in $\coNP$.
+
+\paragraph{A locally checkable implementation alternative.}
+The same certificate may include two auxiliary Boolean matrices
+for every selected pair (target path equality; source optimistic
+matching). Require that every matrix cell satisfies the recurrence
+and that the two root cells are true and false respectively.
+These matrices have $O(N^4)$ total cells and are uniquely
+determined by the input and certificate. In the companion Lean
+development, \texttt{checkedGrid\_exact} proves that a locally
+validated matrix gives the exact recurrence value. This makes the
+polynomial checker transparent even without trusting a particular
+memoization implementation. A verifier need not store both matrices
+for all pairs at once.
+
+\section{Lower bound: encode UNSAT with shared paths}
+Fix three incomparable atom names $a_0,a_1,r$. For a bit word
+$w=w_1\cdots w_n$, denote its path type by
+\[
+  P(w)=a_{w_1}\to\cdots\to a_{w_n}\to r.
+\]
+For $w=\epsilon$, write $P(\epsilon)=r$.
+Because the atom preorder is equality, Lemma~\ref{lem:path}
+implies $P(w)\sub P(v)$ exactly when $w=v$.
+Consequently, for intersections of these path types,
+subtyping corresponds to reverse inclusion of the word collections.
+
+A pattern is a word $p\in\{0,1,*\}^n$; let $B(p)$ denote
+the set of words agreeing with each non-star position.
+Define its compact type by recursion:
+\[
+\begin{aligned}
+ C(\epsilon)&=r,\\
+ C(bp)&=a_b\to C(p) &&(b\in\{0,1\}),\\
+ C(*p)&=(a_0\to C(p))\cap(a_1\to C(p)).
+\end{aligned}
+\]
+In the star case both occurrences of $C(p)$ point to the
+\emph{same} graph vertex. Induction on the pattern proves
+$\paths(C(p))=\{P(w):w\in B(p)\}$, interpreting the types
+$P(w)$ as paths. Each fixed coordinate adds one arrow
+vertex and each star adds two arrows and a meet, assuming
+the atoms already exist. Hence one pattern needs at most
+$3n+3$ vertices including its shared atoms.
+Its unfolded type may instead be exponential.
+
+For a CNF $F$ over $x_1,\ldots,x_n$, delete tautological clauses
+and duplicate literals; every remaining clause has a unique
+falsifying pattern: position $i$ is 0 if $x_i$ occurs, 1 if
+$\neg x_i$ occurs, and $*$ if neither occurs.
+An empty clause gives the all-star pattern.
+If the resulting list of patterns is $p_1,\ldots,p_m$, set
+\[
+ S=a_0\cap\bigcap_{i=1}^{m} C(p_i),\qquad
+ T=C(*^n).
+\]
+The notation includes the harmless dummy atom $a_0$ even when
+$m=0$: it cannot match a path terminating in $r$.
+This avoids introducing $\omega$ and handles the empty CNF.
+The graph representation needs $O((m+1)(n+1))$ vertices, or
+polynomially many bits including child indices.
+
+\begin{lemma}[UNSAT reduction]\label{lem:lower}
+$S\sub T$ iff $F$ is unsatisfiable.
+\end{lemma}
+\begin{proof}
+All $2^n$ assignments are paths of $T$. Excluding the dummy,
+the paths of $S$ are exactly the assignments that falsify
+at least one clause of $F$. Each target path can only match
+the identical bit word in $S$ (the dummy has a different
+terminal atom). By Lemma~\ref{lem:path}, subtyping holds iff
+every assignment falsifies some clause, i.e. iff no assignment
+satisfies $F$. The construction is polynomial, including for
+3-CNF inputs. No implication of subtyping relies on the top
+type: the projection, variance, distributivity, and meet
+assembly proof uses only the $\omega$-free rules.
+\end{proof}
+
+Since UNSAT is $\coNP$-complete~\cite{garey}, Lemma~\ref{lem:lower}
+gives the desired hardness. Along with the upper bound, this
+proves Theorem~\ref{thm:main}. Testing BCD equivalence of
+DAG-represented types is also $\coNP$-complete: subtyping
+$S\sub T$ reduces to $S\cap T\simeq S$. That reduction adds
+only one meet vertex.
+
+\subsection{Example}
+For $F=x_1\lor x_2$, the single falsifying pattern is $00$.
+The source (ignoring the dummy) is $a_0\to a_0\to r$,
+whereas the target is
+\[
+ D=(a_0\to r)\cap(a_1\to r),\qquad
+ T=(a_0\to D)\cap(a_1\to D).
+\]
+The target has all four words. Word $01$ is a certificate
+of non-subtyping, as is $10$ or $11$. For
+$F=(x_1)\land(\neg x_1)$, the two falsifying patterns $0$ and $1$
+cover every one-bit word; the construction yields a subtype.
+The formula is unsatisfiable.
+
+\section{Lean artifact and verification boundary}
+The included artifact uses Lean 4.19.0 and \texttt{Std} only.
+No Mathlib checkout is required. Its \texttt{Sub} judgment
+is inductive with the declarative rules in Section 2,
+including transitivity. It does not define subtyping to be the
+algorithm that it later verifies.
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{0.46\linewidth}p{0.46\linewidth}@{}}
+\toprule
+Lean theorem & What is established \\
+\midrule
+\texttt{sub\_iff\_covers} & Declarative BCD iff path coverage \\
+\texttt{DAG.paths\_expand} & Graph paths denote tree paths \\
+\texttt{DAG.domain\_lt}, \texttt{DAG.path\_length\_le} & Strict descent and bounded word length \\
+\texttt{nonSub\_iff\_negative\_table} & Semantic certificate soundness and completeness \\
+\texttt{DAG.matchB\_iff} & Graph matching recurrence is correct \\
+\texttt{nonSub\_iff\_checked\_table} & Boolean checking accepts exactly non-subtyping \\
+\texttt{checkedGrid\_exact}, \texttt{canonicalGrid\_valid} & Finite tabulation validates the recurrence \\
+\texttt{cnf\_reduction} & Both directions of CNF/BCD reduction \\
+\texttt{compact\_cnf\_reduction} & Valid compact DAG instruction streams, exact semantics and size bounds \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The compact reduction in Lean emits a topologically ordered
+list of instructions, each producing one new node and referring
+backward by relative offsets into previously produced nodes.
+This is an equivalent graph encoding: for an instruction at
+position $i$, offset $j$ designates the earlier node $i-1-j$.
+\texttt{CodeValid} proves each offset is in bounds.
+\texttt{exec} defines its denotation by unfolding, not its
+operational cost. The code adds up to five instructions for each
+pattern coordinate, including repeated atom nodes, so
+\texttt{compact\_cnf\_reduction} establishes at most
+$1+m(5n+2)$ source vertices and $5n+1$ target vertices.
+The formal clause syntax uses optional falsifying bits.
+Converting a conventional CNF into such patterns is the polynomial
+preprocessing described above.
+
+The code's \texttt{matchB} is a recursive presentation of
+the reachability recurrence, not an assertion that the
+unmemoized function runs in polynomial time.
+\texttt{checkGrid} additionally verifies explicitly supplied
+Boolean matrices by checking only $N(k+1)$ cells per matrix.
+The polynomial-time tabulation and certificate bit-size accounting
+are the standard machine-model arguments of Section 4.
+
+\paragraph{Reproducibility.}
+To replay the core mathematics and inspect its assumptions:
+\begin{lstlisting}
+lean --version
+lean BCD.lean
+\end{lstlisting}
+The source prints the axiom dependencies of the main claims.
+They contain only standard Lean logical axioms
+(\texttt{propext}, \texttt{Quot.sound}, and, where used,
+\texttt{Classical.choice}), with no custom axioms or admitted
+proofs. The complexity-class conclusion is a paper corollary of
+these mathematical statements, the polynomial encodings and
+the standard completeness of UNSAT. We do not formalize a
+Turing machine library or assert a kernel-checked theorem named
+\texttt{coNP\_complete}. We also do not claim to have settled
+the explicit-tree problem identified in~\cite{laurent}.
+
+\section{Consequences and questions}
+A polynomial algorithm for explicit syntax trees may require
+exponential time on a DAG of polynomial size, unless it exploits
+the sharing effectively; the theorem shows that no general
+polynomial-time algorithm in shared input size can exist unless
+$\mathrm{P}=\mathrm{NP}$.
+This is a decision lower bound and is independent of whether
+a solver produces a large materialized type or counterexample.
+
+Several narrower questions remain useful. Does restricting
+the amount or shape of sharing restore tractability? Can
+the negative certificate checker be implemented with compact,
+lazy memoization that gives good behaviour on realistic
+compiler workloads? What is the exact complexity of the
+ordinary explicit-tree BCD decision problem?
+The last is not implied by our hardness construction, because
+its all-free shared type expands to exponentially many tree
+occurrences.
+
+\begin{thebibliography}{9}
+\bibitem{bcd}
+H. Barendregt, M. Coppo, and M. Dezani-Ciancaglini.
+A filter lambda model and the completeness of type assignment.
+\emph{Journal of Symbolic Logic} 48(4), 931--940, 1983.
+\href{https://doi.org/10.2307/2275572}{doi:10.2307/2275572}.
+
+\bibitem{dmr}
+A. Dudenhefner, M. Martens, and J. Rehof.
+The Algebraic Intersection Type Unification Problem.
+\emph{Logical Methods in Computer Science} 13(3), 2017.
+\href{https://lmcs.episciences.org/3858/pdf}{Open-access paper}.
+See Lemmas 1--4, Definitions 4--5, and Corollary 1.
+
+\bibitem{laurent}
+O. Laurent. The Logic of Intersection Subtyping.
+\emph{LICS 2026}, LIPIcs 380, Article 62.
+\href{https://doi.org/10.4230/LIPIcs.LICS.2026.62}{doi:10.4230/LIPIcs.LICS.2026.62}.
+See Section 4.5 and Appendix B.
+
+\bibitem{garey}
+M. R. Garey and D. S. Johnson.
+\emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}.
+W. H. Freeman, 1979. Standard NP-completeness of 3-SAT
+(and hence coNP-completeness of its complement).
+\end{thebibliography}
+\end{document}
