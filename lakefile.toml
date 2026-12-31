@@ -1,0 +1,6 @@
+name = "bcd-dag-subtyping"
+version = "0.1.0"
+defaultTargets = ["BCD"]
+
+[[lean_lib]]
+name = "BCD"

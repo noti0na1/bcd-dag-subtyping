@@ -4,7 +4,7 @@
 \usepackage[margin=28mm]{geometry}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{microtype}
-\usepackage{booktabs}
+\usepackage{booktabs,array}
 \usepackage[hidelinks]{hyperref}
 \usepackage{listings}
 \usepackage{xcolor}
@@ -21,68 +21,102 @@
 \newcommand{\true}{\mathsf{true}}
 \newcommand{\false}{\mathsf{false}}
 \lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible,frame=single,rulecolor=\color{black!25}}
-\title{The Complexity of BCD Subtyping\\on Finite Shared Syntax Graphs}
-\author{Research note and Lean companion}
-\date{31 December 2026}
+\title{The Complexity of BCD Subtyping with Shared Type Representations}
+\author{}
+\date{}
 \begin{document}
 \maketitle
+\vspace{-2em}
 
 \begin{abstract}
-Standard Barendregt--Coppo--Dezani (BCD) intersection subtyping
-has polynomial-time algorithms when the inputs are explicit syntax
-trees. We show that changing only the input representation to finite
-acyclic constructor graphs makes the decision problem
-\(\coNP\)-complete, including the calculus with the universal type
-\(\omega\). Hardness already holds for a fixed three-atom signature,
-with atomic arrow domains and without \(\omega\). The lower bound
-encodes clause-falsifying binary words using shared arrow tails.
-For the upper bound, a polynomial-size table of failed node-pair
-comparisons, one target path per entry, certifies non-subtyping.
-The check is sound because every domain comparison has strictly
-smaller height. We give a complete paper proof, a compact input
-construction, and a Lean 4 development of the key mathematical
-claims. The result is about the decision cost of shared input, not
-the size of a synthesized witness, recursive types, or the open
-complexity classification of ordinary tree-represented BCD subtyping.
+The BCD (Barendregt--Coppo--Dezani) intersection type preorder
+is decidable in polynomial time on explicit syntax trees. We study the same preorder on types represented
+by directed acyclic graphs, where repeated subterms may be shared.
+We prove that the resulting subtyping problem is \(\coNP\)-complete.
+Hardness holds even without the universal type \(\omega\), over
+three atomic types, and with all arrow domains atomic. The reduction
+from CNF unsatisfiability exploits sharing to encode sets of assignments
+that falsify individual clauses. For the upper bound, we use the
+path characterization of BCD subtyping to construct certificates of
+non-subtyping: a table of failed subtyping comparisons, each accompanied
+by one unmatched target path. The verifier checks each path by
+dynamic programming on the graph. The well-founded ordering of
+vertices ensures soundness even in the presence of contravariance.
+We also formalize the central correctness arguments and the compact
+reduction in Lean. The result concerns the size of the shared
+representation and does not settle the finer complexity classification
+of the explicit-tree problem.
 \end{abstract}
 
-\section{Problem and motivation}
-Applications of intersection types commonly represent types by shared
-objects, hash-consed nodes, or directed acyclic graphs (DAGs).
-The classical BCD type preorder is insensitive to whether a type was
-written as a tree or as a shared graph: we interpret a graph by
-unfolding it. The computational cost, however, depends on the
-representation.
+\section{Introduction}
+Intersection types permit a term to have several types simultaneously.
+The classical Barendregt\allowbreak--Coppo\allowbreak--Dezani (BCD) system~\cite{bcd}
+is an important example: its subtype relation includes the meet
+laws, contravariance and covariance for arrows, and distribution of
+arrows over intersections in their codomains.
+Dudenhefner, Martens and Rehof~\cite{dmr} give a quadratic-time
+decision procedure for BCD subtyping on explicit syntax trees.
+A verified algorithm is also given by Bessai, Rehof and
+D\"udder~\cite{fastbcd}. Laurent~\cite[Section~4.5 and Appendix~B]{laurent}
+discusses the open question of the exact complexity of the
+tree-represented decision problem.
 
-For explicit trees, Dudenhefner, Martens and Rehof~\cite{dmr}
-give a quadratic-time algorithm for BCD subtyping. Laurent's
-LICS 2026 article~\cite{laurent}, Section 4.5 and Appendix B,
-discusses the still-open exact complexity of this ordinary
-tree-represented problem. Here we ask a separate question.
+Types in implementations, however, can be represented by immutable
+shared objects rather than trees, for example through hash-consing.
+The representation does not change which types are comparable,
+but it can change the size of the input exponentially. To see why,
+let $a_0,a_1,r$ be distinct atoms and consider
+\[
+  T_0=r,\qquad
+  T_{k+1}=(a_0\to T_k)\cap(a_1\to T_k).
+\]
+With a shared representation, the two occurrences of $T_k$ point to
+the same vertex. The graph for $T_n$ therefore has $O(n+1)$ vertices,
+whereas its unfolded syntax tree contains $2^n$ occurrences of $r$.
+Distribution of arrows over codomain intersections gives $T_n$
+the intuition of an intersection indexed by all binary words of
+length $n$. Computing its explicit expansion or its full collection
+of paths can require exponential space.
 
+This raises the question studied here: can BCD subtyping still be
+decided in polynomial time in the size of a shared representation?
+
+\begin{samepage}
 \begin{theorem}[Main result]\label{thm:main}
-Let $S,T$ be finite types in standard BCD, represented by finite
-acyclic constructor graphs with explicitly listed vertices.
-Deciding $S\sub T$ is $\coNP$-complete under polynomial-time
-many-one reductions. This remains true without $\omega$ and with
-only distinct atomic arrow domains.
+Let $S,T$ be finite BCD types represented by explicitly listed
+acyclic constructor graphs. Deciding $S\sub T$ is $\coNP$-complete
+under polynomial-time many-one reductions. Hardness holds already
+for the $\omega$-free fragment over a fixed three-atom signature
+in which every arrow domain is atomic.
 \end{theorem}
+\end{samepage}
 
-Throughout, subtyping is ground: type atoms are rigid symbols,
-not variables to be solved for. Cyclic graphs and type-level
-fixpoints are excluded. We make no claim of priority; the approach
-uses classical BCD path decomposition and a familiar automata-style
-encoding of falsifying assignments.
+We establish the lower bound by encoding clause-falsifying assignments
+as paths in a graph; sharing makes the encoding polynomial in the size
+of the formula. The main challenge in the upper bound is that arrow
+domains themselves can be arbitrary shared types. We show that a
+single failed path comparison can be checked without unfolding these
+domains, provided it is accompanied by certificates of the relevant
+smaller failed comparisons. All such comparisons can be recorded in
+a polynomial-size table indexed by pairs of vertices.
 
-\section{Declarative BCD and graph representation}
+Throughout, subtyping is \emph{ground}: atoms are rigid names, and
+there are no substitutions to solve for. The graphs represent finite
+types; cyclic graphs, equirecursive types, type inference, and
+intersection-type unification are outside the scope of the result.
+The lower-bound construction is closely related to language
+inclusion for acyclic finite automata, as discussed in Section~\ref{sec:related}.
+
+\section{Declarative BCD and graph representation}\label{sec:bcd}
 \subsection{Types and subtyping}
 We use the grammar
 \[
   A,B ::= a \mid \omega \mid A\cap B \mid A\to B,
 \]
-where atoms $a$ are names with no primitive subtyping between
-distinct names. The \emph{least} preorder $\sub$ closed under the
-following rules is the standard BCD relation. The arrow into
+where atoms $a$ are rigid names with no primitive subtyping between
+distinct names. We use BCD with atomic types, as in~\cite{dmr}.
+The \emph{least} preorder $\sub$ closed under the following rules
+is the BCD relation for this signature. The arrow into
 $\omega$ rule here is equivalent to the usual $\omega\sub\omega\to\omega$
 in the presence of arrow contravariance.
 \[
@@ -105,7 +139,7 @@ In the fragment without $\omega$, the two rules mentioning it are
 removed; all types still have at least one path.
 
 \subsection{Acyclic graphs}
-A graph with $N$ vertices has vertex IDs $0,\ldots,N-1$ in
+A graph with $N$ vertices has vertex set $V=\{0,\ldots,N-1\}$ in
 topological order. Each vertex is labelled:
 \[
   \mathsf{atom}(a),\quad\mathsf{top},\quad
@@ -203,7 +237,7 @@ In Lean, \texttt{sub\_iff\_covers} proves this characterization
 for the inductive declarative judgment directly rather than
 assuming it as an axiom.
 
-\section{Upper bound: polynomial negative certificates}
+\section{Upper bound: polynomial negative certificates}\label{sec:upper}
 For a graph vertex $i$ define graph paths just as above but record
 \emph{vertex IDs} for domains rather than expanded type trees.
 A graph path follows a meet edge at no cost in its word, follows
@@ -211,11 +245,11 @@ an arrow's codomain edge while recording the domain child ID,
 and terminates at an atom. A top node has no path.
 Unfolding the recorded domain IDs gives exactly the paths of $U(i)$.
 Every recorded domain ID is strictly smaller than $i$; every
-path contains at most $N$ recorded IDs.
+path contains at most $N-1$ recorded IDs.
 Both facts follow by induction on the topological order.
 
 \subsection{Matching a specified target path without unfolding}
-Let $R\subseteq [N]\times[N]$ be a table of node comparisons
+Let $R\subseteq V\times V$ be a table of node comparisons
 \emph{claimed to fail}. An unclaimed comparison is treated
 optimistically as allowed. Given a source root $s$ and a
 target word $q=(d_1,\ldots,d_k;a)$, define Boolean states
@@ -289,8 +323,9 @@ the actual subtype relation on domain vertices; thus every
 matching test rejects as required. The queried pair is included.
 \end{proof}
 
-For size, $R$ has $N^2$ bits. A target path has at most $N$
-domain IDs, plus an atom name (which can be interned);
+The table $R$ has $N^2$ bits. A target path has at most $N$
+domain IDs, plus an index into the finite list of atom names (interned
+by equality of the names in the input);
 at most $O(N^3\log(N+1))$ bits suffice. The certificate
 verifier needs at most two traversals of the $N(k+1)$
 state table per selected pair, so $O(N^4)$ Boolean-state
@@ -309,14 +344,15 @@ These matrices have $O(N^4)$ total cells and are uniquely
 determined by the input and certificate. In the companion Lean
 development, \texttt{checkedGrid\_exact} proves that a locally
 validated matrix gives the exact recurrence value. This makes the
-polynomial checker transparent even without trusting a particular
+recurrence independently checkable without relying on a particular
 memoization implementation. A verifier need not store both matrices
 for all pairs at once.
 
 \section{Lower bound: encode UNSAT with shared paths}
-Fix three incomparable atom names $a_0,a_1,r$. For a bit word
-$w=w_1\cdots w_n$, denote its path type by
+Fix three incomparable atoms $a_0,a_1,r$. For a bit word
+$w=w_1\cdots w_n$, define the path and its corresponding type by
 \[
+  \pi(w)=(a_{w_1},\ldots,a_{w_n};r),\qquad
   P(w)=a_{w_1}\to\cdots\to a_{w_n}\to r.
 \]
 For $w=\epsilon$, write $P(\epsilon)=r$.
@@ -337,26 +373,26 @@ Define its compact type by recursion:
 \]
 In the star case both occurrences of $C(p)$ point to the
 \emph{same} graph vertex. Induction on the pattern proves
-$\paths(C(p))=\{P(w):w\in B(p)\}$, interpreting the types
-$P(w)$ as paths. Each fixed coordinate adds one arrow
+$\paths(C(p))=\{\pi(w):w\in B(p)\}$. Each fixed coordinate adds one arrow
 vertex and each star adds two arrows and a meet, assuming
 the atoms already exist. Hence one pattern needs at most
 $3n+3$ vertices including its shared atoms.
 Its unfolded type may instead be exponential.
 
-For a CNF $F$ over $x_1,\ldots,x_n$, delete tautological clauses
+For a CNF $F$, enumerate the distinct variables occurring in the
+input as $x_1,\ldots,x_n$. Delete tautological clauses
 and duplicate literals; every remaining clause has a unique
 falsifying pattern: position $i$ is 0 if $x_i$ occurs, 1 if
 $\neg x_i$ occurs, and $*$ if neither occurs.
 An empty clause gives the all-star pattern.
 If the resulting list of patterns is $p_1,\ldots,p_m$, set
 \[
- S=a_0\cap\bigcap_{i=1}^{m} C(p_i),\qquad
- T=C(*^n).
+ S_0=a_0,\qquad S_i=C(p_i)\cap S_{i-1}\quad (1\le i\le m),
 \]
-The notation includes the harmless dummy atom $a_0$ even when
-$m=0$: it cannot match a path terminating in $r$.
-This avoids introducing $\omega$ and handles the empty CNF.
+and output $S=S_m$ and $T=C(*^n)$.
+The initial conjunct $a_0$ cannot match a path terminating in $r$.
+Starting with this atom rather than an empty intersection preserves
+the $\omega$-free fragment even for an empty CNF.
 The graph representation needs $O((m+1)(n+1))$ vertices, or
 polynomially many bits including child indices.
 
@@ -364,9 +400,9 @@ polynomially many bits including child indices.
 $S\sub T$ iff $F$ is unsatisfiable.
 \end{lemma}
 \begin{proof}
-All $2^n$ assignments are paths of $T$. Excluding the dummy,
-the paths of $S$ are exactly the assignments that falsify
-at least one clause of $F$. Each target path can only match
+Every assignment $w$ corresponds to the path $\pi(w)$ of $T$.
+Except for the initial conjunct $a_0$, the paths of $S$ correspond
+exactly to assignments that falsify at least one clause of $F$. Each target path can only match
 the identical bit word in $S$ (the dummy has a different
 terminal atom). By Lemma~\ref{lem:path}, subtyping holds iff
 every assignment falsifies some clause, i.e. iff no assignment
@@ -381,32 +417,64 @@ gives the desired hardness. Along with the upper bound, this
 proves Theorem~\ref{thm:main}. Testing BCD equivalence of
 DAG-represented types is also $\coNP$-complete: subtyping
 $S\sub T$ reduces to $S\cap T\simeq S$. That reduction adds
-only one meet vertex.
+only one meet vertex. Membership in $\coNP$ follows by checking
+both directions (failure of either direction has an $\NP$ certificate).
 
 \subsection{Example}
-For $F=x_1\lor x_2$, the single falsifying pattern is $00$.
-The source (ignoring the dummy) is $a_0\to a_0\to r$,
-whereas the target is
+Consider $F=(x_1\lor\neg x_3)\land(x_2)$.
+The falsifying pattern of the first clause is $0*1$,
+which represents the two assignments $001$ and $011$. Its type is
 \[
- D=(a_0\to r)\cap(a_1\to r),\qquad
- T=(a_0\to D)\cap(a_1\to D).
+ D=a_1\to r,\qquad
+ C(0*1)=a_0\to((a_0\to D)\cap(a_1\to D)).
 \]
-The target has all four words. Word $01$ is a certificate
-of non-subtyping, as is $10$ or $11$. For
+Both branches share $D$. The second clause contributes pattern
+$*0*$. The target $C(*^3)$ has eight paths.
+Any satisfying assignment, for example $111$, gives an unmatched
+target path and hence disproves subtyping. In contrast, for
 $F=(x_1)\land(\neg x_1)$, the two falsifying patterns $0$ and $1$
-cover every one-bit word; the construction yields a subtype.
-The formula is unsatisfiable.
+cover every assignment; the corresponding subtype judgment holds.
+
+\section{Related work}\label{sec:related}
+The BCD subtype relation originates in the filter-model
+construction of Barendregt, Coppo and Dezani-Ciancaglini~\cite{bcd}.
+Dudenhefner, Martens and Rehof~\cite{dmr} establish a path-based
+characterization together with a quadratic subtyping algorithm as
+part of their study of intersection-type unification.
+Bessai, Rehof and D\"udder~\cite{fastbcd} give a Coq-verified
+quadratic-time decision procedure that also accommodates type
+constructors. Our proof reuses the classical path characterization
+and changes the representation of its inputs. In particular,
+Laurent's question~\cite[Appendix~B]{laurent} about the finer
+classification of explicit-tree BCD subtyping remains distinct.
+
+The lower bound is related to the complexity of finite-language
+inclusion for acyclic nondeterministic finite automata.
+For example, Balun and Masopust~\cite[Theorem~8]{balun} use the
+same clause-falsification encoding to prove a coNP lower bound
+for opacity verification on acyclic automata.
+In the atomic-domain fragment, a meet takes the union of two
+path languages, an arrow prefixes a letter, and a terminal
+atom represents acceptance of the empty word. Subtyping of
+these types amounts to reverse inclusion of their path languages.
+The BCD problem with general domains, however, also entails
+contravariant comparisons between types serving as labels.
+Our upper bound uses a well-founded table of negative
+comparisons to handle these dependencies without enumerating
+the path languages. Thus the automata analogy explains the
+hardness, whereas the certificate proof establishes membership
+in $\coNP$ for the full preorder.
 
 \section{Lean artifact and verification boundary}
-The included artifact uses Lean 4.19.0 and \texttt{Std} only.
+The accompanying artifact uses Lean 4.37.1 and \texttt{Std} only.
 No Mathlib checkout is required. Its \texttt{Sub} judgment
-is inductive with the declarative rules in Section 2,
+is inductive with the declarative rules in Section~\ref{sec:bcd},
 including transitivity. It does not define subtyping to be the
 algorithm that it later verifies.
 
 \begin{center}
 \small
-\begin{tabular}{@{}p{0.46\linewidth}p{0.46\linewidth}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}>{\raggedright\arraybackslash}p{0.47\linewidth}@{}}
 \toprule
 Lean theorem & What is established \\
 \midrule
@@ -418,7 +486,9 @@ Lean theorem & What is established \\
 \texttt{nonSub\_iff\_checked\_table} & Boolean checking accepts exactly non-subtyping \\
 \texttt{checkedGrid\_exact}, \texttt{canonicalGrid\_valid} & Finite tabulation validates the recurrence \\
 \texttt{cnf\_reduction} & Both directions of CNF/BCD reduction \\
-\texttt{compact\_cnf\_reduction} & Valid compact DAG instruction streams, exact semantics and size bounds \\
+\texttt{compact\_cnf\_reduction} & Valid compact instruction streams, semantics and size bounds \\
+\texttt{Code.dag\_unfold}, \texttt{Code.dag\_root} & Conversion to an actual DAG preserves unfolding \\
+\texttt{cnf\_reduction\_dag} & A single DAG with two roots, exact subtyping reduction and vertex bound \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -428,12 +498,20 @@ list of instructions, each producing one new node and referring
 backward by relative offsets into previously produced nodes.
 This is an equivalent graph encoding: for an instruction at
 position $i$, offset $j$ designates the earlier node $i-1-j$.
-\texttt{CodeValid} proves each offset is in bounds.
-\texttt{exec} defines its denotation by unfolding, not its
-operational cost. The code adds up to five instructions for each
+The predicate \texttt{CodeValid} expresses that each offset is in
+bounds. The theorems \texttt{Code.dag\_unfold} and
+\texttt{Code.dag\_root} establish that conversion to an indexed
+acyclic constructor graph preserves the denotation of each instruction
+and of the root, respectively. The function \texttt{exec} defines
+the denotation by unfolding, not its operational cost. The code adds
+up to five instructions for each
 pattern coordinate, including repeated atom nodes, so
 \texttt{compact\_cnf\_reduction} establishes at most
 $1+m(5n+2)$ source vertices and $5n+1$ target vertices.
+The theorem \texttt{cnf\_reduction\_dag} then constructs a single
+DAG with the two designated roots, bounded by the sum of these
+vertex counts, and proves that the corresponding subtyping judgment
+holds exactly when the encoded formula is unsatisfiable.
 The formal clause syntax uses optional falsifying bits.
 Converting a conventional CNF into such patterns is the polynomial
 preprocessing described above.
@@ -444,7 +522,7 @@ unmemoized function runs in polynomial time.
 \texttt{checkGrid} additionally verifies explicitly supplied
 Boolean matrices by checking only $N(k+1)$ cells per matrix.
 The polynomial-time tabulation and certificate bit-size accounting
-are the standard machine-model arguments of Section 4.
+are the standard machine-model arguments of Section~\ref{sec:upper}.
 
 \paragraph{Reproducibility.}
 To replay the core mathematics and inspect its assumptions:
@@ -456,20 +534,21 @@ The source prints the axiom dependencies of the main claims.
 They contain only standard Lean logical axioms
 (\texttt{propext}, \texttt{Quot.sound}, and, where used,
 \texttt{Classical.choice}), with no custom axioms or admitted
-proofs. The complexity-class conclusion is a paper corollary of
-these mathematical statements, the polynomial encodings and
+proofs. The complexity-class conclusion follows from
+these mathematical statements, polynomial-time verification and encoding bounds, and
 the standard completeness of UNSAT. We do not formalize a
 Turing machine library or assert a kernel-checked theorem named
 \texttt{coNP\_complete}. We also do not claim to have settled
 the explicit-tree problem identified in~\cite{laurent}.
 
 \section{Consequences and questions}
-A polynomial algorithm for explicit syntax trees may require
-exponential time on a DAG of polynomial size, unless it exploits
-the sharing effectively; the theorem shows that no general
+Expanding a shared type into an explicit tree before applying a
+decision procedure can incur exponential overhead in the graph size.
+More strongly, the theorem shows that no general
 polynomial-time algorithm in shared input size can exist unless
 $\mathrm{P}=\mathrm{NP}$.
-This is a decision lower bound and is independent of whether
+This is a decision lower bound, not an unconditional exponential-time
+lower bound. It is independent of whether
 a solver produces a large materialized type or counterexample.
 
 Several narrower questions remain useful. Does restricting
@@ -487,25 +566,35 @@ occurrences.
 H. Barendregt, M. Coppo, and M. Dezani-Ciancaglini.
 A filter lambda model and the completeness of type assignment.
 \emph{Journal of Symbolic Logic} 48(4), 931--940, 1983.
-\href{https://doi.org/10.2307/2275572}{doi:10.2307/2275572}.
+\href{https://doi.org/10.2307/2273659}{doi:10.2307/2273659}.
 
 \bibitem{dmr}
 A. Dudenhefner, M. Martens, and J. Rehof.
 The Algebraic Intersection Type Unification Problem.
-\emph{Logical Methods in Computer Science} 13(3), 2017.
-\href{https://lmcs.episciences.org/3858/pdf}{Open-access paper}.
-See Lemmas 1--4, Definitions 4--5, and Corollary 1.
+\emph{Logical Methods in Computer Science}, 13(3), article 9, 2017.
+\href{https://doi.org/10.23638/LMCS-13(3:9)2017}{doi:10.23638/LMCS-13(3:9)2017}.
+
+\bibitem{fastbcd}
+J. Bessai, J. Rehof, and B. D\"udder.
+Fast Verified BCD Subtyping.
+In \emph{Models, Mindsets, Meta: The What, the How, and the Why Not?},
+LNCS 11200, pp.~356--371, Springer, 2019.
+\href{https://doi.org/10.1007/978-3-030-22348-9_21}{doi:10.1007/978-3-030-22348-9\_21}.
+
+\bibitem{balun}
+J. Balun and T. Masopust.
+On Opacity Verification for Discrete-Event Systems.
+\emph{IFAC-PapersOnLine}, 53(2), 2075--2080, 2020.
+\href{https://doi.org/10.1016/j.ifacol.2020.12.2524}{doi:10.1016/j.ifacol.2020.12.2524}.
 
 \bibitem{laurent}
 O. Laurent. The Logic of Intersection Subtyping.
 \emph{LICS 2026}, LIPIcs 380, Article 62.
 \href{https://doi.org/10.4230/LIPIcs.LICS.2026.62}{doi:10.4230/LIPIcs.LICS.2026.62}.
-See Section 4.5 and Appendix B.
 
 \bibitem{garey}
 M. R. Garey and D. S. Johnson.
 \emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}.
-W. H. Freeman, 1979. Standard NP-completeness of 3-SAT
-(and hence coNP-completeness of its complement).
+W. H. Freeman, 1979.
 \end{thebibliography}
 \end{document}

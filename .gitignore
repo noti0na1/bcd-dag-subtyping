@@ -1,0 +1,39 @@
+# Lean / Lake
+/.lake/
+/lake-packages/
+/build/
+*.olean
+*.ilean
+*.trace
+*.profraw
+
+# Build output and logs
+*.log
+/output/
+/tmp/
+
+# TeX auxiliary files (the compiled paper PDF is intentionally tracked)
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.idx
+*.ilg
+*.ind
+*.lof
+*.lot
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+*.xdv
+*.nav
+*.snm
+
+# Local editor and operating-system artifacts
+.DS_Store
+*~
+*.swp
+.idea/

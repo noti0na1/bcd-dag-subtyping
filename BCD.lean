@@ -198,7 +198,7 @@ structure DAG (n : Nat) where
     | .meet l r | .arr l r => l.val < i.val ∧ r.val < i.val
 
 def DAG.unfold (g : DAG n) (i : Fin n) : Ty :=
-  match h : g.node i with
+  match _h : g.node i with
   | .atom a => .atom a
   | .top => .top
   | .meet l r => .meet (g.unfold l) (g.unfold r)
@@ -207,7 +207,7 @@ termination_by i.val
 decreasing_by
   all_goals
     have h' := g.descending i
-    rw [h] at h'
+    rw [_h] at h'
     first | exact h'.1 | exact h'.2
 
 structure GPath (n : Nat) where
@@ -223,7 +223,7 @@ def GPath.expand (g : DAG n) (p : GPath n) : Path :=
 
 /-- Specification only: the list may have exponentially many entries. -/
 def DAG.paths (g : DAG n) (i : Fin n) : List (GPath n) :=
-  match h : g.node i with
+  match _h : g.node i with
   | .atom a => [⟨[], a⟩]
   | .top => []
   | .meet l r => g.paths l ++ g.paths r
@@ -232,7 +232,7 @@ termination_by i.val
 decreasing_by
   all_goals
     have h' := g.descending i
-    rw [h] at h'
+    rw [_h] at h'
     first | exact h'.1 | exact h'.2
 
 theorem DAG.paths_expand (g : DAG n) (i : Fin n) :
@@ -249,7 +249,7 @@ theorem DAG.paths_expand (g : DAG n) (i : Fin n) :
 termination_by i.val
 decreasing_by
   all_goals
-    have h' := g.descending i
+    have _h' := g.descending i
     simp_all
 
 theorem DAG.domain_lt (g : DAG n) (i : Fin n) {p : GPath n}
@@ -278,7 +278,7 @@ theorem DAG.domain_lt (g : DAG n) (i : Fin n) {p : GPath n}
 termination_by i.val
 decreasing_by
   all_goals
-    have h' := g.descending i
+    have _h' := g.descending i
     simp_all
 
 /-- Path matching with an arbitrary relation on domain node IDs. -/
@@ -415,7 +415,7 @@ namespace BCD
     Memoize (vertex, suffix position) for a polynomial-time implementation. -/
 def DAG.matchB (g : DAG n) (ok : Fin n → Fin n → Bool)
     (i : Fin n) (ds : List (Fin n)) (a : Nat) : Bool :=
-  match h : g.node i with
+  match _h : g.node i with
   | .atom b => ds.isEmpty && (b == a)
   | .top => false
   | .meet l r => g.matchB ok l ds a || g.matchB ok r ds a
@@ -426,7 +426,7 @@ termination_by i.val
 decreasing_by
   all_goals
     have h' := g.descending i
-    rw [h] at h'
+    rw [_h] at h'
     first | exact h'.1 | exact h'.2
 
 theorem DAG.matchB_iff (g : DAG n) (ok : Fin n → Fin n → Bool)
@@ -538,7 +538,7 @@ theorem checkTable_iff (g : DAG n) (c : Table n) :
     checkTable g c = true ↔ ∀ s t, checkEntry g c s t = true := by
   have mem (i : Fin n) : i ∈ List.finRange n := by
     apply List.mem_iff_getElem.mpr
-    refine ⟨i.val, by simpa using i.isLt, ?_⟩
+    refine ⟨i.val, by simp, ?_⟩
     rw [List.getElem_finRange]
     exact Fin.ext rfl
   simp [checkTable, List.all_eq_true, mem]
@@ -1029,7 +1029,7 @@ abbrev Grid (n : Nat) := Fin n → Nat → Bool
 
 def gridStep (g : DAG n) (ok : Fin n → Fin n → Bool)
     (ds : List (Fin n)) (a : Nat) (M : Grid n) (i : Fin n) (j : Nat) : Bool :=
-  match h : g.node i with
+  match _h : g.node i with
   | .atom b => (ds.drop j).isEmpty && (b == a)
   | .top => false
   | .meet l r => M l j || M r j
@@ -1160,3 +1160,180 @@ def forgedCertificate : Table 5 := fun s t =>
 #eval (boxCode [none,none]).length
 
 end BCD.Example
+
+namespace BCD
+
+/-- Convert relative instruction offsets to the absolute topological node IDs
+    used in the certificate theorem. Well-formedness rules out underflow. -/
+def Code.back (i : Fin n) (offset : Nat) : Fin n :=
+  ⟨i.val - (offset + 1), Nat.lt_of_le_of_lt (Nat.sub_le ..) i.isLt⟩
+
+theorem CodeValid.at (c : List Instr) (n : Nat) (h : CodeValid c n)
+    (i : Nat) (hi : i < c.length) : (c[i]).valid (n+i) := by
+  induction c generalizing n i with
+  | nil => simp at hi
+  | cons a as ih =>
+    change a.valid n ∧ CodeValid as (n+1) at h
+    cases i with
+    | zero => simpa using h.1
+    | succ i =>
+      have hil : i < as.length := by simpa using hi
+      have hv := ih (n+1) h.2 i hil
+      simpa [Nat.add_assoc, Nat.add_comm 1] using hv
+
+def Code.node (c : List Instr) (i : Fin c.length) : Node c.length :=
+  match c[i.val] with
+  | .atom k => .atom k
+  | .arr l r => .arr (back i l) (back i r)
+  | .meet l r => .meet (back i l) (back i r)
+
+def Code.dag (c : List Instr) (h : CodeValid c 0) : DAG c.length where
+  node := Code.node c
+  descending := by
+    intro i
+    have v := CodeValid.at c 0 h i.val i.isLt
+    cases he : c[i.val] with
+    | atom a => simp [Code.node, he]
+    | arr l r =>
+      simp [he, Instr.valid] at v
+      simp [Code.node, he, Code.back]
+      omega
+    | meet l r =>
+      simp [he, Instr.valid] at v
+      simp [Code.node, he, Code.back]
+      omega
+
+/-- Denotation of node i by evaluating the prefix ending at that node. -/
+def Code.value (c : List Instr) (i : Fin c.length) : Ty :=
+  (exec (c.take (i.val+1)) []).headD Ty.top
+
+theorem Code.value_step (c : List Instr) (i : Fin c.length) :
+    value c i = (c[i.val]).eval (exec (c.take i.val) []) := by
+  rw [value, List.take_succ_eq_append_getElem i.isLt, exec_append]
+  rfl
+
+theorem Code.back_value (c : List Instr) (i : Fin c.length) (a : Nat)
+    (ha : a < i.val) :
+    ((exec (c.take i.val) [])[a]?).getD Ty.top = value c (back i a) := by
+  unfold value
+  have hji : (back i a).val+1 ≤ i.val := by simp [back]; omega
+  let pre := c.take ((back i a).val+1)
+  let rest := (c.take i.val).drop ((back i a).val+1)
+  have ht : c.take i.val = pre ++ rest := by
+    have hp : (c.take i.val).take ((back i a).val+1) = pre := by
+      simp [pre, List.take_take, Nat.min_eq_left hji]
+    rw [← hp]
+    exact (List.take_append_drop ((back i a).val+1) (c.take i.val)).symm
+  have hlen : rest.length = a := by
+    simp [rest, List.length_take, Nat.min_eq_left (Nat.le_of_lt i.isLt), back]
+    omega
+  rw [ht, exec_append]
+  have hlookup := exec_old_lookup rest (exec pre []) 0
+  rw [hlen, Nat.add_zero] at hlookup
+  rw [hlookup]
+  change ((exec pre [])[0]?).getD Ty.top = (exec pre []).headD Ty.top
+  cases exec pre [] <;> rfl
+
+theorem Code.dag_unfold (c : List Instr) (h : CodeValid c 0) (i : Fin c.length) :
+    (dag c h).unfold i = value c i := by
+  rw [DAG.unfold.eq_def, value_step]
+  have v := CodeValid.at c 0 h i.val i.isLt
+  cases he : c[i.val] with
+  | atom a =>
+    have hn : (dag c h).node i = .atom a := by
+      change Code.node c i = _
+      unfold Code.node
+      rw [he]
+    rw [hn]
+    rfl
+  | arr l r =>
+    have hn : (dag c h).node i = .arr (back i l) (back i r) := by
+      change Code.node c i = _
+      unfold Code.node
+      rw [he]
+    rw [hn]
+    simp [he, Instr.valid] at v
+    change (dag c h).unfold (back i l) ⇒ (dag c h).unfold (back i r) =
+      (((exec (c.take i.val) [])[l]?).getD Ty.top ⇒ ((exec (c.take i.val) [])[r]?).getD Ty.top)
+    rw [back_value c i l v.1, back_value c i r v.2,
+      dag_unfold c h (back i l), dag_unfold c h (back i r)]
+  | meet l r =>
+    have hn : (dag c h).node i = .meet (back i l) (back i r) := by
+      change Code.node c i = _
+      unfold Code.node
+      rw [he]
+    rw [hn]
+    simp [he, Instr.valid] at v
+    change (dag c h).unfold (back i l) ∩ (dag c h).unfold (back i r) =
+      (((exec (c.take i.val) [])[l]?).getD Ty.top ∩ ((exec (c.take i.val) [])[r]?).getD Ty.top)
+    rw [back_value c i l v.1, back_value c i r v.2,
+      dag_unfold c h (back i l), dag_unfold c h (back i r)]
+termination_by i.val
+decreasing_by
+  all_goals
+    have _hh := CodeValid.at c 0 h i.val i.isLt
+    simp_all [Instr.valid, back] <;> omega
+
+def Code.root (c : List Instr) (hn : 0 < c.length) : Fin c.length :=
+  ⟨c.length - 1, by omega⟩
+
+theorem Code.dag_root (c : List Instr) (h : CodeValid c 0) (hn : 0 < c.length) :
+    (dag c h).unfold (root c hn) = (exec c []).headD Ty.top := by
+  rw [dag_unfold]
+  unfold value
+  have he : (root c hn).val + 1 = c.length := by simp [root]; omega
+  simp [he]
+
+#print axioms Code.dag_unfold
+#print axioms Code.dag_root
+end BCD
+
+namespace BCD
+
+/-- Both roots of the reduction can be placed in a single finite DAG.
+    The output size is linear in the total rectangular pattern length. -/
+theorem cnf_reduction_dag (ps : List Pattern) (n : Nat)
+    (wf : ∀ p ∈ ps, p.length = n) :
+    ∃ N : Nat, ∃ g : DAG N, ∃ s t : Fin N,
+      N ≤ (1 + ps.length * (5*n+2)) + (5*n+1) ∧
+      (Sub (g.unfold s) (g.unfold t) ↔ CNFUnsat ps n) := by
+  let l := boxesCode ps
+  let r := boxCode (List.replicate n none)
+  let c := l ++ r
+  have hl : 1 ≤ l.length := boxesCode_nonempty _
+  have hr : 1 ≤ r.length := boxCode_nonempty _
+  have hlen : c.length = l.length+r.length := List.length_append
+  have hv : CodeValid c 0 := (codeValid_append l r 0).mpr
+    ⟨boxesCode_valid _ _, boxCode_valid _ _⟩
+  let g := Code.dag c hv
+  let s : Fin c.length := ⟨l.length-1, by omega⟩
+  let t := Code.root c (by omega)
+  have hs : g.unfold s = boxes ps := by
+    change (Code.dag c hv).unfold s = boxes ps
+    rw [Code.dag_unfold]
+    unfold Code.value
+    have he : s.val+1 = l.length := by dsimp [s]; omega
+    rw [he]
+    change (exec ((l++r).take l.length) []).headD Ty.top = _
+    rw [List.take_append_of_le_length (Nat.le_refl _), List.take_length]
+    obtain ⟨tail, ht⟩ := boxesCode_eval ps []
+    rw [show l = boxesCode ps from rfl, ht]
+    rfl
+  have ht : g.unfold t = box (List.replicate n none) := by
+    change (Code.dag c hv).unfold (Code.root c _) = _
+    rw [Code.dag_root]
+    change (exec (l++r) []).headD Ty.top = _
+    rw [exec_append]
+    obtain ⟨tail, hh⟩ := boxCode_eval (List.replicate n none) (exec l [])
+    rw [show r = boxCode (List.replicate n none) from rfl, hh]
+    rfl
+  refine ⟨c.length,g,s,t,?_,?_⟩
+  · have h₁ : l.length ≤ 1 + ps.length * (5*n+2) := boxesCode_size ps n wf
+    have h₂ : r.length ≤ 5*n+1 := by simpa [r] using boxCode_size (List.replicate n (none : Option Bool))
+    rw [hlen]
+    exact Nat.add_le_add h₁ h₂
+  · rw [hs,ht]
+    exact cnf_reduction ps n wf
+
+#print axioms cnf_reduction_dag
+end BCD
