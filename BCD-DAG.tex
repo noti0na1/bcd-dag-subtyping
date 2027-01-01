@@ -4,7 +4,7 @@
 \usepackage[margin=28mm]{geometry}
 \usepackage{amsmath,amssymb,amsthm,mathtools}
 \usepackage{microtype}
-\usepackage{booktabs,array}
+\usepackage{booktabs,array,longtable}
 \usepackage[hidelinks]{hyperref}
 \usepackage{listings}
 \usepackage{xcolor}
@@ -42,13 +42,18 @@ non-subtyping: a table of failed subtyping comparisons, each accompanied
 by one unmatched target path. The verifier checks each path by
 dynamic programming on the graph. The well-founded ordering of
 vertices ensures soundness even in the presence of contravariance.
-Hardness persists even if only one input is shared, with one atom and
-no universal type. In contrast, atomic domains permit polynomial-time
-subtyping with one-sided sharing. We also identify a $\mathrm{P}$-complete
-DAG fragment with a single atomic codomain. Finally, for explicit
-trees we prove a logspace-uniform $\mathsf{AC}^1$ upper bound (and hence
-$\mathsf{NC}^2$) and an $\mathsf{NC}^1$ lower bound, narrowing the
-previously open exact complexity classification. We formalize the principal reduction and correctness arguments in Lean.
+Hardness persists with only one shared input and one atom.
+For explicit trees we give an $\mathsf{AC}^1$ upper bound
+and $\mathsf{NC}^1$-hardness, with sharper bounds for restricted
+fragments. We also study two quantitative problems: counting
+unmatched target routes and minimizing the number of rows in
+a negative certificate. Counting is $\#\mathrm P$-complete in
+the atomic-domain fragment over two atoms, whereas in general it belongs to
+$\#\mathrm P$ exactly if $\mathrm{NP}=\mathrm{UP}$.
+Minimum-row certificates are NP-hard even in a polynomial-time
+subtyping fragment, but optimizable in polynomial time on
+disjoint explicit trees. We formalize principal semantic and
+reduction arguments in Lean.
 \end{abstract}
 
 \section{Introduction}
@@ -114,12 +119,46 @@ domains, provided it is accompanied by certificates of the relevant
 smaller failed comparisons. All such comparisons can be recorded in
 a polynomial-size table indexed by pairs of vertices.
 
+We then study quantitative versions of the decision problem.
+Section~\ref{sec:counting} separates counting route occurrences from
+counting distinct paths and from counting certificates; the counting
+complexity differs markedly between atomic and general domains.
+Section~\ref{sec:mincert} studies certificate optimization and exposes
+a further distinction between trees and DAGs. Finally, we refine
+the space bounds with attention to input encoding and identify
+tractable restrictions in terms of sharing and matching ambiguity.
+
 Throughout, subtyping is \emph{ground}: atoms are rigid names, and
 there are no substitutions to solve for. The graphs represent finite
 types; cyclic graphs, equirecursive types, type inference, and
 intersection-type unification are outside the scope of the result.
 The lower-bound construction is closely related to language
 inclusion for acyclic finite automata, as discussed in Section~\ref{sec:related}.
+
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.64\linewidth}>{\raggedright\arraybackslash}p{0.30\linewidth}@{}}
+\toprule
+Input restriction or task & Complexity \\
+\midrule
+General DAG subtyping; one shared input, one atom & $\coNP$-complete \\
+Atomic domains, one shared input or one atom & NL-complete \\
+Atomic codomain, at most two distinct exposed paths & P-complete \\
+Atomic codomain, one distinct exposed path & L-complete \\
+General explicit trees & $\mathsf{NC}^1$-hard, in $\mathsf{AC}^1$ \\
+Bounded continuation width, arbitrary pointers & L-complete \\
+Bounded continuation width, bracketed terms & $\mathsf{NC}^1$-complete \\
+Minimum negative-table rows on DAGs & NP-complete (decision) \\
+Minimum negative-table rows on disjoint trees & Polynomial time \\
+Unmatched-route counting, atomic domains, two atoms & $\#\mathrm P$-complete \\
+Unmatched-route counting, general domains & $\mathrm{FP}^{\#\mathrm P}$-complete (Turing) \\
+\bottomrule
+\end{tabular}
+\end{center}
+These bounds apply to the encodings and reductions specified in
+the corresponding sections; in particular, the parallel tree
+bounds distinguish terms from arbitrary pointers. None asserts
+an unconditional separation of the complexity classes involved.
 
 \section{Declarative BCD and graph representation}\label{sec:bcd}
 \subsection{Types and subtyping}
@@ -550,7 +589,7 @@ and require $n\geq1$. The initial dummy conjunct cannot match
 a path of positive length. Hence the atomic-domain DAG problem
 has a sharp alphabet threshold between one and two atoms.
 
-\subsection{A polynomial but sequential fragment}
+\subsection{A P-complete atomic-codomain fragment}
 Define the atomic-codomain fragment over one atom $a$ by
 \[
        X ::= a\mid X\cap X\mid F(X),\qquad F(X)=X\to a.
@@ -892,6 +931,14 @@ indices. All edges, atom labels and root indices
 are constants determined by $d$. Thus each output bit is either
 constant, an input bit, or its negation; the index mapping is
 DLOGTIME uniform by arithmetic on $O(d)$-bit binary indices.
+The same holds for bracketed terms with ignorable whitespace.
+For explicit uniformity, pad each recursion block to a size
+that grows by a fixed power of two at every level, placing
+the two child blocks in fixed slots and filling the unused slots
+with whitespace. The resulting length is still polynomial in
+$2^d$. Reading the fixed-size binary digits of an output
+position identifies a fixed syntax token, whitespace, or a
+leaf position and its input bit in $O(d)$ time.
 For other input lengths, which are not valid perfect-tree
 instances, output a fixed false judgment. The complete alternating
 AND/OR tree value problem is the standard balanced Boolean
@@ -916,6 +963,604 @@ $\mathrm{P}=\mathsf{AC}^1$. The stated upper and lower
 bounds do not establish an exact completeness classification
 or an $\mathsf{NC}^1$ upper bound.
 
+
+\section{Counting unmatched target paths}\label{sec:counting}
+The decision problem asks whether every target path has a matching source
+path. A finer question asks how many target paths have no match. For this
+purpose, a \emph{route} is a traversal starting at the target root,
+choosing one child at each meet and proceeding to the codomain at each arrow,
+until reaching an atom. Distinct choices of meet edges count separately,
+even when both edges point to the same vertex. The route records the domain
+vertices along the way; $\omega$ is not a valid endpoint. Define
+\[
+ U(S,T)=\#\{q:\ q\text{ is a target route with no matching source path}\}.
+\]
+This is not the number of distinct unfolded types up to BCD equivalence,
+nor the number of accepting negative tables. We use $\mathrm{UP}$ for
+unambiguous nondeterministic polynomial time and $\#\mathrm P$ for
+functions counting accepting computations of nondeterministic
+polynomial-time machines; $\mathrm{FP}^C$ denotes polynomial-time
+function computation with an oracle for class $C$.
+In particular, $U(S,T)=0$
+if and only if $S\sub T$.
+
+\subsection{A parsimonious reduction from CNF}
+A useful variant of the clause encoding avoids any assumption on the
+numeric names of propositional variables. Let $F$ be a CNF with $m$
+clauses and $L$ literal occurrences, numbered $0,\ldots,L-1$.
+Use $n=L+1$ bit coordinates, where the last bit is a sentinel.
+For each of the following conditions introduce one pattern, leaving
+unmentioned coordinates unconstrained:
+\begin{enumerate}
+\item the sentinel is $1$;
+\item the sentinel is $0$ and every occurrence in a particular clause
+      has the bit falsifying that occurrence;
+\item the sentinel is $0$ and a pair of occurrences of the same
+      variable has bits $(0,1)$ or $(1,0)$, respectively.
+\end{enumerate}
+For the last condition it suffices to use pairs consisting of
+each nonfirst occurrence and the first occurrence of its variable.
+There are at most $1+m+2L$ patterns, each of length $L+1$.
+An uncovered word has sentinel zero, assigns equal bits to all
+occurrences of the same variable, and satisfies every clause.
+Conversely a satisfying assignment to the variables occurring in
+$F$ determines exactly one such word. This includes empty formulas,
+empty clauses and tautologies without separate exceptions.
+
+Apply the one-sided reduction of Theorem~\ref{thm:one-sided} to these
+patterns, with an explicit source and a shared all-words target.
+Each target route corresponds bijectively to a bit word.
+The coverage criterion is exactly pattern membership, hence
+\[
+                     U(S,T)=\#\mathrm{SAT}(F).
+\]
+The same holds for the atomic-domain encoding of Section~\ref{sec:lower},
+using two atoms. In both constructions the output encoding has polynomial
+length. More precisely, the occurrence numbering, literal-sign tests,
+variable-name comparisons and pattern generation can be performed in
+logarithmic space by repeated scans, using positions rather than the
+possibly large numerical values of variable names. Child references in
+the resulting types are generated from counters in polynomial-sized
+ranges.
+
+\begin{theorem}[Counting complexity]\label{thm:count}
+Counting unmatched routes is $\#\mathrm P$-complete under parsimonious
+reductions for the restricted family of one-sided, one-atom pattern
+encodings above, and for atomic-domain DAGs over two or more atoms.
+For arbitrary BCD domains:
+\begin{enumerate}
+\item $U\in\#\mathrm P$ if and only if $\mathrm{NP}=\mathrm{UP}$;
+\item $U$ is $\mathrm{FP}^{\#\mathrm P}$-complete under polynomial-time
+      Turing reductions;
+\item with a target restricted to an explicit syntax tree, $U$ is
+      $\mathrm{FP}^{\mathrm{NP}}$-complete under polynomial-time
+      Turing reductions.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+The parsimonious reduction establishes $\#\mathrm P$-hardness from
+$\#\mathrm{SAT}$~\cite{valiant}. In the specified pattern-encoding family, the pattern list is
+recoverable in polynomial time by scanning the explicit source
+chains (whose domain labels have fixed syntax); a bit word is
+guessed once and checked against that list in polynomial time.
+For arbitrary atomic domains, a guessed route is checked for absence of
+a matching source path by the polynomial dynamic program of
+Section~\ref{sec:upper}, since domain tests are just atom equality.
+The nondeterministic choices can be arranged to give exactly one
+computation per route.
+
+For arbitrary domains, unmatchedness of a specified genuine route
+belongs to $\NP$: use the negative-table verifier of Section~\ref{sec:upper},
+requiring the root's saved witness to be the given route's path.
+Completeness follows by choosing the table of all false comparisons,
+with the stipulated root witness. If $\mathrm{NP}=\mathrm{UP}$,
+there is an unambiguous polynomial-time machine for this predicate.
+Guess a target route and then run that machine; there is exactly one
+accepting computation per unmatched route.
+
+Conversely, take the one-atom construction $S_0,T_0$ from
+Theorem~\ref{thm:one-sided}, and write $F_a(X)=X\to a$ for the
+one-atom arrow constructor. The judgment
+$F_a(F_a(S_0))\sub F_a(F_a(T_0))$ is equivalent to $S_0\sub T_0$.
+Its target has exactly one route. Its unmatched-route count is therefore
+the characteristic function of satisfiability of the original formula.
+If $U$ were in $\#\mathrm P$, composing its machine with this reduction
+would give an unambiguous machine for SAT, hence $\mathrm{NP}=\mathrm{UP}$.
+The same argument works for $F_a(T_0)\sub F_a(S_0)$, whose target is
+an explicit tree and again has exactly one route.
+
+For the unrestricted upper bound, determine all ordered vertex-pair
+subtyping judgments using the $\NP$ oracle for non-subtyping.
+Given this Boolean matrix, checking a guessed target route for an
+absent match is deterministic polynomial time, so the final count is
+one $\#\mathrm P$ query. An $\NP$ query can itself be answered by a
+$\#\mathrm P$ query. The parsimonious reduction implies completeness
+under polynomial-time Turing reductions. When the target is a tree,
+there are only polynomially many target routes, each tested by an
+$\NP$ query; the single-route characteristic-function reduction gives
+the asserted Turing hardness.
+\end{proof}
+
+If one counts distinct syntactic paths (domain-ID tuples and
+terminal atoms) rather than route occurrences, the same
+$\#\mathrm P$ versus $\mathrm{NP}=\mathrm{UP}$ characterization
+holds. Guess a canonical padded encoding of a tuple, check
+that it is realized by a target route with the polynomial
+matching recurrence, and apply the same prescribed-witness
+predicate. The singleton-target reduction is unaffected.
+No corresponding statement is asserted for quotients by
+semantic type equivalence.
+
+When both inputs are explicit trees the count is polynomial-time
+computable by the ordinary subtyping table and route enumeration.
+For atomic domains over a single atom, even arbitrary DAGs admit
+a polynomial count: compute the source's attainable lengths and
+the target's occurrence counts at every length by acyclic dynamic
+programming, then sum target counts at absent lengths.
+
+\section{Minimum negative certificates}\label{sec:mincert}
+The negative-table proof gives certificates of polynomial size but does
+not require choosing a smallest certificate. We measure certificate
+size here by the number of selected ordered-pair rows, not the storage
+size of an implementation's dense Boolean matrix. The root row is
+mandatory and each selected row has a genuine saved target witness.
+The \emph{fixed-witness} version instead starts from a supplied valid
+table and asks for a valid subtable retaining the saved paths.
+
+\begin{theorem}[Optimizing negative tables]\label{thm:mincert}
+Deciding whether there is an accepted negative table with at most $k$
+rows is NP-complete, even over one atom, without $\omega$, and with
+every subterm path of length at most one. The fixed-witness version is
+NP-complete already with paths of length at most two. For fixed witnesses
+and paths of length at most one, an optimal subtable is computable in
+polynomial time.
+\end{theorem}
+\begin{proof}
+Membership follows from the polynomial verifier. For hardness in the
+first case reduce from Set Cover~\cite{karp}. Let the sets be $C_1,\ldots,C_m$
+on a universe of $n$ elements; assume that every element is covered by
+some set and the universe is nonempty, and delete elements with identical incidence vectors. These
+restrictions preserve the minimum cover size, apart from trivial
+infeasible cases which can be handled separately.
+
+Use the sole atom $a$, $F_a(X)=X\to a$, and towers $G_i=F_a^i(a)$,
+$i\geq1$, which are pairwise incomparable by repeated arrow inversion
+and the distinction between atom and arrow. Put
+\[
+ Q=F_a(a),\qquad
+ D_e=\bigcap_{i:e\in C_i} F_a(G_i),\qquad
+ S=\bigcap_e F_a(D_e),\qquad T=F_a(Q).
+\]
+All relevant repeated subterms, in particular the towers and the atom,
+may be shared. The unique target path of the root comparison forces the
+row $(Q,D_e)$ for each element $e$. To validate that row one chooses
+a target path with domain $G_i$, necessarily with $e\in C_i$.
+It is unmatched under the optimistic test exactly when $(G_i,a)$
+is also selected. This row is immediately valid, with the zero-length
+target outcome $a$: the tower has no zero-length path. Thus every
+element's row requires a selected covering set, and any cover gives
+an accepted table. The incidence deduplication ensures that the
+$D_e$ occurrences are distinct even under canonical syntactic sharing;
+the root and set rows are also distinct. The minimum row count is
+exactly $1+n$ plus the minimum cover size. The construction has
+polynomial size and all paths have length at most one.
+
+For fixed witnesses reduce from Vertex Cover~\cite{karp}. For each edge
+$\{i,j\}$ of a nonempty graph, include the source path
+$G_i\to G_j\to a$ (either orientation), and take their intersection
+as $S$. Let $T=a\to a\to a$, with shared atom vertex.
+The unique root target path must block each edge path, requiring a
+row $(a,G_i)$ or $(a,G_j)$ for each edge. Each such row is immediately
+valid because its target has a unique arrow path and its source has
+only an atomic path. Supply the table containing the root and all
+incident-vertex rows with these unique witnesses. A subtable is valid
+exactly when its selected vertices form a cover. The minimum is one
+plus the minimum vertex cover size; all subterm paths have length
+at most two.
+
+Finally suppose saved witnesses have length at most one. A selected
+zero-length witness has no domain test. For a selected one-arrow
+witness, every source path with the same length and terminal atom
+has exactly one potentially blocking domain comparison; that row
+is mandatory. Starting from the root, iteratively add all such forced
+rows, with the saved witnesses from the supplied table. They exist
+because the original table is accepted. This closure is computable
+in polynomial time, using the at most polynomially many distinct
+one-arrow paths. It is itself accepted, and every accepted subtable
+contains the closure by induction on the iteration.
+\end{proof}
+
+The hardness above relies on sharing the same row between different
+obligations. When the inputs are disjoint explicit occurrence trees, the
+component-pair tree of Section~\ref{sec:tree-complexity} instead yields
+an exact cost recurrence.
+
+\begin{proposition}[Optimal explicit-tree certificates]\label{prop:tree-mincert}
+For disjoint explicit syntax trees, the minimum number of selected
+rows in an accepted negative table, with unrestricted witness choice,
+is computable in polynomial time, returning infinity when the
+root comparison is true.
+\end{proposition}
+\begin{proof}
+For a component pair $v$, let $C(v)$ be the optimal cost of a
+negative table rooted there. Process the pair tree bottom-up.
+For a fixed genuine target path $q$, write $B(x,j)$ for the cost
+of blocking every source path starting at source occurrence $x$
+when the first $j$ target domain positions have been matched.
+Use $B=0$ at $\omega$, and at an atom use $\infty$ if its
+terminal name and remaining length agree exactly, and zero otherwise.
+At a meet take $B(x_l,j)+B(x_r,j)$.
+At an arrow with no target domain remaining, use zero.
+Otherwise, with corresponding target domain $d$, source domain $l$
+and codomain $r$, use
+\[
+                 B(x,j)=\min\{C((d,l)), B(r,j+1)\},
+\]
+where the pair is written in the original tree coordinate order and
+its orientation is reversed. Indeed either the domain comparison is
+selected and blocks the whole continuation, or all matching paths in
+the continuation must be blocked. At the meet, sets of possible
+domain-pair children of the two source branches are disjoint:
+for a fixed $q$, each source arrow occurs only once.
+Each child pair has a private dependency subtree, so optimal costs
+add without counting any row twice.
+Hence $C(v)=1+\min_{q} B(\rho_{\rm source}(v),0)$,
+with empty minimum equal to infinity. The induction gives both a
+lower bound on every accepted table and a construction achieving
+the bound by taking disjoint optimal child certificates and the root
+row. Rows outside the consulted pair tree cannot help. There are
+polynomially many pairs and target paths, and each fixed-path
+recurrence scans a source component in polynomial time; finite costs
+are bounded by the number of possible rows. Backpointers recover an
+optimal table.
+\end{proof}
+
+For arbitrary DAGs, inclusion-minimal fixed-witness subtables still
+admit a simple deletion algorithm. Process optional rows by decreasing
+rank (sum of vertex IDs), tentatively removing a row and keeping the
+removal only if the table still validates. If a removal fails, some
+higher-rank retained row has acquired a match. That row has already
+been processed or is mandatory; subsequent deletions only permit more
+matches. In a hypothetical accepted proper subtable of the final result,
+the highest-rank omitted row would therefore still invalidate a higher
+retained row. This proves inclusion minimality, not minimum cardinality,
+and does not permit choosing new witnesses.
+
+\section{Space complexity and encoding-sensitive tree bounds}\label{sec:space}
+For parallel complexity it matters whether an explicit tree is given
+as a bracketed term or as arbitrarily numbered child pointers. Unlike
+the topologically ordered DAG representation of Section~\ref{sec:bcd},
+we place no ordering restriction on the latter pointers in this section.
+These encodings are interconvertible in logarithmic space, which does not
+automatically preserve an $\mathsf{NC}^1$ bound.
+
+\begin{theorem}[Atomic-domain fragments]
+For atomic arrow domains, subtyping is NL-complete under logarithmic-space
+reductions if one input is an explicit tree, if both inputs are DAGs over
+a single atom, or if every path has length at most a fixed positive
+constant. Hardness needs neither $\omega$ nor more than one atom.
+\end{theorem}
+\begin{proof}
+For a tree target, guess a terminal leaf occurrence and reconstruct its
+word by repeated parent traversals. Matching that word against the
+source DAG is reachability in the product of vertices and word positions.
+Absence of a match is in NL by closure under complement~\cite{immerman,szelepcsenyi}.
+For a tree source, represent the finite dictionary trie implicitly:
+a state consists of a representative source leaf and prefix length,
+or a rejecting sink. Extend a prefix by scanning the source leaves
+for the first representative of the extended prefix, with the
+terminal atom tagged separately. Guess a target route and witness
+an absent word using this trie. Both algorithms need only logarithmic-space
+counters. For one atom, guess a target-only length and test the
+two length products; for a fixed length bound, guess the bounded
+list of domain and terminal atom indices instead.
+
+For hardness reduce layered directed reachability. Build a DAG
+whose meet edges follow the layered graph, wrapping outgoing choices
+in binary meets. Use a fallback $a\to a$ at missing choices and dead
+ends, and use $a$ at the accepting vertex. The comparison with explicit
+target $a$ holds exactly when there is a path to the accepting vertex.
+For the opposite orientation use fallback $a$ and accepting vertex
+$a\to a$: the explicit source $a$ is a subtype of the graph iff the
+accepting vertex is unreachable. The gadgets have fixed layout and
+logarithmic-space constructible references; every path has length
+at most one.
+\end{proof}
+
+\begin{proposition}[Atomic-domain explicit trees]
+For arbitrary child pointers the atomic-domain problem on two
+explicit trees is L-complete under $\mathsf{AC}^0$ reductions.
+For bracketed terms it is in uniform $\mathsf{TC}^0$ but not
+$\mathsf{AC}^0$, even over one atom.
+\end{proposition}
+\begin{proof}
+For pointer trees, enumerate all target leaves and scan the source
+leaves for matches using logarithmic-space counters and parent
+traversals. For hardness use ORD, precedence of two marked vertices
+of an arbitrarily numbered directed line, which is L-complete
+under quantifier-free projections~\cite{etessami}.
+For a line with $n$ vertices and a mark $x$, replace each vertex
+by a binary constructor with left atom $a$ and right successor type
+(or a fresh atom at the end); use arrows except at $x$, which is
+a meet. The resulting explicit tree $A_x$ has attainable lengths
+$\{\operatorname{rank}(x),n-1\}$, with ranks starting at zero.
+For distinct marks $s,t$, take target $A_s$ and source equal to
+the meet of a fixed length-$n-1$ chain and, for each $j=1,\ldots,n-1$,
+a fresh copy of $A_t$ prefixed by $j$ arrows with domain $a$.
+The source always covers length $n-1$; it covers the other
+target length precisely when $t$ precedes $s$ (if $s$ is the
+last vertex this is automatically true). The $O(n^2)$
+occurrence records can be generated in constant depth using
+fixed blocks, the marks and the successor relation.
+
+For bracketed terms, delimiter-depth counts give the ancestor
+relation in uniform $\mathsf{TC}^0$. Determine the leaves reached
+only by meet and codomain edges, count arrow ancestors for path
+lengths and positions, and test equality of the path words
+in parallel. The universal and existential leaf tests are
+unbounded fan-in gates. For a lower bound, encode each input bit
+by a binary node with left atom $a$, an arrow for 1 and meet
+for 0, nested along right edges, with a fixed suffix of $n+1$
+arrows into $a$. Routes exiting at left meet children have length
+at most $n$. The unique final route has length $n+1$ plus the
+number of ones. The explicit source contains chains of lengths
+$0,\ldots,n$ and $n+1+i$ for even $i\in[0,n]$.
+It covers the target exactly when parity is even, a fixed-layout
+projection from a problem outside $\mathsf{AC}^0$.
+\end{proof}
+
+The atomic-codomain fragment of Theorem~\ref{thm:atomic-codomain}
+is P-complete even with one side an explicit tree, since the query
+$Q_d$ there is a meet-free tree and an outer arrow reverses the
+orientation. All vertices of the reduction expose at most two
+distinct paths. If every vertex instead exposes exactly one
+distinct path (an atom or one arrow-domain ID), comparison is in L:
+follow left meet branches for the unique exposed head and then
+follow reversed domain pairs until heads disagree or reach atoms.
+Check the singleton condition by scanning all meets for agreement
+of the heads of their children. L-hardness follows from ORD: use a
+layered copy of the directed line, starting at $t$ and storing one
+flag for whether $s$ has been seen. Follow successors for $n$ steps
+(holding at the end), encoding each transition by $F_a$ of its
+child and terminal truth or falsity by $a$ or $F_a(a)$ respectively.
+Comparing with $F_a^n(a)$ decides precedence by repeated inversion.
+Thus one versus two exposed paths gives an L/P classification.
+
+\subsection{Polarity-sensitive continuation width}
+For a component pair in Section~\ref{sec:tree-complexity},
+factor the local function over each target path $q$ by writing
+a Boolean term on the source component: OR at a meet, a constant
+at an atom or $\omega$, and at an arrow AND its contravariant
+domain test with the codomain continuation (false if the target
+positions are exhausted). Conjoin the terms for all target leaves.
+Each source arrow occurs at most once per term. A particular
+child-pair variable therefore occurs at most as often as the
+number of terminal atomic leaves below its target arrow's
+codomain, within the target component.
+
+\begin{proposition}
+Fix $K\geq1$. If every arrow on the active target side of
+each component pair has at most $K$ atomic continuation
+leaves, subtyping is L-complete for pointer trees and
+$\mathsf{NC}^1$-complete for bracketed terms, under uniform
+$\mathsf{AC}^0$ reductions.
+\end{proposition}
+\begin{proof}
+The factored local terms have polynomial total size and each
+child variable occurs at most $K$ times (add $x\lor\true$ for
+unused child variables). Thus this is a tree-shaped circuit
+of width $K$, in the sense of Ganardi, G\"oller and Lohrey~\cite{ggl},
+whose Theorems 3.5 and 3.6 give evaluation in L and uniform
+$\mathsf{NC}^1$, respectively, the latter with term representations.
+For pointers the local formula and dependency structure can be
+generated in L by parent scans. For bracketed terms, ancestor
+and depth-count predicates are obtainable in $\mathsf{TC}^0$;
+component-pair ancestry is coordinatewise ancestry. The local
+formula for a target leaf is a copy of the source component
+with local constructor and variable replacements based on
+arrow positions. The ancestor representations of these terms
+and the dependency tree are thus computable in $\mathsf{TC}^0$,
+and convert to term representations by~\cite{ggl}.
+The alternating formula reduction already has width one.
+For pointer hardness, use ORD as above, but label the marked
+vertices by distinct domain types $G_1,G_2$ and the other vertices
+by $G_3$, where the $G_i$ are the one-atom arrow towers.
+These labels are pairwise incomparable. The target is the
+line represented as a single arrow chain, and the source is
+an explicit intersection of all length-$n$ chains whose labels
+are $G_3$ except for one occurrence each of $G_1,G_2$ in
+the desired order. There are $O(n^2)$ such chains, so the
+construction has polynomial size. Coverage holds exactly when
+the marks occur in the desired order. The labels $G_1,G_2$
+can be padded to the size of $G_3$ by replacing their deepest
+domain atom with a meet of three or two copies of that atom,
+respectively. This preserves their equivalence and enables
+fixed-layout indexed records; all arrows have a single atomic
+continuation leaf. Thus width one already gives the pointer
+lower bound.
+\end{proof}
+
+\subsection{A weighted extension of continuation width}
+Let $f_v$ be the factored local Boolean term for pair $v$, with
+every child variable occurring at least once by adding inert
+conjuncts as above. Insert an identity gate if a term consists
+of a single variable. Write $W(v)$ for the sum of local-term
+sizes throughout the dependency subtree rooted at $v$, and
+$m(v,w)$ for the number of occurrences of child variable $w$
+in $f_v$. The total weight $W$ at the root is polynomial in
+the input size.
+
+\begin{proposition}
+Fix constants $b,d\geq1$. Suppose each pair $v$ has at most $b$
+children $w$ violating
+\[
+                     m(v,w)W(w)^d\leq W(v)^d.
+\]
+Then the explicit-tree problem is in L for pointer representations
+and in uniform $\mathsf{NC}^1$ for bracketed terms.
+\end{proposition}
+\begin{proof}
+Retain a shared child root for each violating edge. Along every
+other edge, make one copy of the child computation per occurrence
+in the parent term. The multiplicity of a copy of a given original
+node is at most the product of $m(v,w)$ over nonretained
+edges along the original root-to-node path. Each factor is at most
+$(W(v)/W(w))^d$; inserting omitted ratios (all at least one)
+telescopes to a bound of $W^d$. The whole resulting circuit has
+polynomial size.
+
+To obtain a tree decomposition, delete all but one incoming
+parent wire at each retained child root. The remaining gate
+graph is a tree, with canonical bags consisting of a gate and
+its parent. Within each copy of a local term, augment all its
+bags by the retained child roots used by that term. Every
+deleted wire is now covered, and the bags containing a retained
+root form a connected set: all bags of its parent's term
+contain it and the chosen incoming wire connects these to
+its own root bag. Other gate occurrences retain their original
+connected bag sets. Each bag contains at most $b+2$ vertices,
+so the treewidth is at most $b+1$.
+
+In pointer representations, all weights, multiplicities and
+retention decisions can be found by repeated scans in L.
+For bracketed inputs, the ancestor tables constructed above,
+counts, and fixed-degree integer powers give these predicates in
+$\mathsf{TC}^0$. Copies are addressable by concatenating
+one digit for each duplicated edge on an original root-to-node
+path, of width $\lceil\log_2 m(v,w)\rceil$ for $m(v,w)>1$.
+The address length is at most $2d\log_2 W$. For a candidate
+node and address, prefix offsets and validity follow from
+counts of digit widths on ancestor paths. An ancestor test in
+the expanded gate tree checks original component ancestry,
+agreement of copy-address prefixes, and the occurrence of the
+next child below the queried gate (choose the first occurrence
+for retained edges). These are constant-depth threshold
+tests, so the decomposition and its term representation can
+be generated as in~\cite{ggl}. Their bounded-treewidth circuit
+evaluation theorem (Theorem 3.3) yields the bounds.
+\end{proof}
+
+This condition permits many low-weight children with high
+multiplicity, rather than bounding all repetitions by a constant. For example, if all but $b$ children of every pair have
+multiplicity at most a constant $c$, choose $d$ with $2^d\geq c$.
+Every child other than a largest-weight child has weight at most
+$W(v)/2$, so at most $b+1$ edges violate the inequality.
+The weighted bound does not settle general explicit-tree
+subtyping: many children can have both large multiplicity and
+large relative weight.
+
+\section{Further tractable shared-input fragments}
+\subsection{A parameter measuring shared edges}
+For a rooted reachable DAG let
+$E=\sum_v\max(\operatorname{indeg}(v)-1,0)$, counting repeated
+child references, and let $j$ be the number of vertices having
+indegree at least two. Each unfolded occurrence of a vertex is
+specified by its path from the root, recoverable by one reverse
+incoming-edge choice at each visited join. Thus there are at most
+$\prod_v\max(1,\operatorname{indeg}(v))\leq2^E$ occurrences
+of each vertex. Unfold each root separately and apply quadratic
+tree subtyping. This gives time $2^{O(E)}\operatorname{poly}(N)$,
+also FPT in $j$ for bounded maximum indegree, and XP in $j$ alone.
+
+In contrast, non-subtyping is W[2]-hard in $j$ under unrestricted
+indegree. Reduce Hitting Set on $[m]$ with desired size at most $k$.
+Writing $G_i=F_a^i(a)$, let
+\[
+ A_v=a\cap\bigcap_{i\ne v}G_i,\qquad
+ B_D=a\cap\bigcap_{i\notin D}G_i .
+\]
+Path coverage gives $A_v\sub B_D$ iff $v\in D$.
+The target is an all-words DAG with $k$ positions, each
+choosing one of $m$ labels $A_v$, sharing the continuation.
+Copy all labels as separate trees, so exactly the $k$ continuation
+roots are joins for $m\geq2$. For each constraint $H$ of Hitting Set,
+the source includes an explicit chain of length $k$, each domain
+$B_{[m]\setminus H}$. Intersect these chains with a dummy atom.
+A target word is unmatched iff its chosen values meet every
+constraint. Repetitions allow padding smaller hitting sets to
+length $k$; trivial $k=0$, $k>m$, $m<2$ cases are handled
+separately. This is a polynomial parameter-preserving reduction
+from the W[2]-complete Hitting Set problem~\cite{downeyfellows}.
+The source is explicit, one atom suffices, and $\omega$ is absent.
+
+For the explicitly specified box/all-words subclass, the parameter
+is the tuple length $k$. Its non-subtyping problem is W[2]-complete:
+for membership, use weighted CNF with variables $x_{i,v}$ for
+position/value choices and total weight $k$. A positive clause
+for each position forces at least one chosen value, and the weight
+condition enforces exactly one. For each source box, add a clause
+consisting of all position/value pairs lying outside that box's
+allowed coordinate subsets. Satisfiability of the weighted CNF
+then means precisely that some tuple avoids every box.
+The Hitting Set reduction above gives hardness. If every box
+constrains at most two positions, the subclass is W[1]-complete:
+form a $k$-partite graph of possible position/value choices,
+removing individual vertices or edges prohibited by the boxes.
+A clique with one vertex from every part is exactly an
+unmatched tuple. Conversely, every forbidden vertex or pair
+of a $k$-partite clique instance can be encoded as a box
+fixing one or two coordinates. These classifications concern
+the stated box subclass, not the general BCD problem.
+
+\subsection{Bounded matching ambiguity}
+Bounded ambiguity is a classical source of tractability for finite-automaton
+containment and equivalence~\cite{stearns,chohuynh}. Here the matching
+labels are themselves BCD types, so their comparisons must also be computed.
+For an ordered pair $(s,t)$ and target route $q$, let $a(q)$
+be the number of matching source routes, with multiplicity.
+Assume all strictly smaller domain comparisons are known. Restrict
+the two graphs to the subgraphs reachable from $s$ and $t$, respectively,
+so all domain tests use strictly smaller pairs.
+Let $E_{uv}$ count source meet-only routes from $u$ to $v$
+(including the empty route), and let $A_d$ encode source
+arrow edges with domain $l$ satisfying $d\sub l$.
+Let $f_b$ be the indicator column for source atoms named $b$.
+Starting with $x=e_s$, update $x\mapsto xEA_d$ at a target
+arrow labelled $d$ and keep $x$ unchanged at target meets.
+At a target atom $b$ the count is $xEf_b$.
+Splitting a source route at successive arrows counts every matching
+route exactly once, including its intervening meet-only segments.
+
+\begin{proposition}
+For fixed $k\geq1$, arbitrary BCD subtyping is polynomial-time
+decidable when every ordered vertex pair has at most $k$ matching
+source routes per target route. The restriction is also recognizable
+in polynomial time.
+\end{proposition}
+\begin{proof}
+Compute the moments $M_i=\sum_q a(q)^i$ for $0\le i\le k+1$,
+where $M_0$ counts routes. The $i$-fold tensor power of the
+source transition computes $a(q)^i$. Sum over target routes
+by propagating vectors through the acyclic target graph, using
+$(EA_d)^{\otimes i}$ at arrow edges, identity at meet edges,
+and contraction with $(Ef_b)^{\otimes i}$ at atoms.
+This uses $N^{i+1}$ states and polynomial bit lengths since
+individual acyclic route counts are at most exponential in $N$.
+The sum of $a(q)(a(q)-1)\cdots(a(q)-k)$, a linear combination
+of the moments, is positive iff some $a(q)>k$. If the bound
+holds, the sum of $\prod_{j=1}^k(a(q)-j)$ vanishes iff all
+target routes have positive counts: positive allowed counts
+contribute zero, and every zero contributes $(-1)^k k!$.
+Process pairs in increasing rank, rejecting the restriction on
+its first violation and otherwise recording exact subtype verdicts.
+\end{proof}
+
+A related partial polynomial-time procedure handles arbitrarily large
+positive match counts, provided they are odd. Over $\mathbb F_2$,
+propagate the span of augmented vectors $(1,x)$ from target route
+prefixes, taking the span of the union at merges and applying
+$(c,x)\mapsto(c,xEA_d)$ at arrows. Keep actual propagated vectors
+with representative routes as a basis. At each terminal $b$,
+test the linear functional $c+xEf_b$ on the basis; if it
+vanishes everywhere, every target route has odd count and the
+pair is a subtype. Otherwise recover a genuine route from a
+failing basis element and compute its exact count by integer
+dynamic programming. Return non-subtyping for zero count, and
+return unsupported for a positive even count. Work bottom-up
+and never use an unsupported lower pair as a truth value.
+Under the promise that every positive count for relevant pairs
+is odd, there is no unsupported case; beyond the promise its
+definite answers remain sound.
 
 \section{Related work}\label{sec:related}
 The BCD subtype relation originates in the filter-model
@@ -956,12 +1601,12 @@ is inductive with the declarative rules in Section~\ref{sec:bcd},
 including transitivity. It does not define subtyping to be the
 algorithm that it later verifies.
 
-\begin{center}
-\small
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}>{\raggedright\arraybackslash}p{0.47\linewidth}@{}}
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}>{\raggedright\arraybackslash}p{0.47\linewidth}@{}}
 \toprule
 Lean theorem & What is established \\
 \midrule
+\endhead
 \texttt{sub\_iff\_covers} & Declarative BCD iff path coverage \\
 \texttt{DAG.paths\_expand} & Graph paths denote tree paths \\
 \texttt{DAG.domain\_lt}, \texttt{DAG.path\_length\_le} & Strict descent and bounded word length \\
@@ -978,9 +1623,30 @@ Lean theorem & What is established \\
 \texttt{AtomicResult.Circuit.correct} & Layered monotone circuit encoding \\
 \texttt{AtomicResult.AltTree.correct} & Perfect alternating formula encoding \\
 \texttt{HeavyPath.schedule\_correct}, \texttt{HeavyPath.transfer\_composition} & Abstract heavy-path round invariant and unary transfer correctness \\
+\texttt{Counting.missing\_iff\_checked\_witness} & Prescribed unmatched target path iff a negative table with that root witness validates \\
+\texttt{Counting.countDAG\_eq\_unfold} & DAG route count equals count with multiplicity on the unfolding \\
+\texttt{Counting.count\_cnf\_unmatched} & Exact unmatched count for the pattern reduction \\
+\texttt{Counting.count\_singleton}, \texttt{Counting.count\_double\_singleton} & Single-route counts are zero or one according to the subtype judgment \\
+\texttt{OccurrenceCNF.uncovered\_iff}, \texttt{OccurrenceCNF.parsimonious} & Occurrence-pattern adapter preserves satisfiability and admits a bijection of witnesses \\
+\texttt{OccurrenceCNF.count\_parsimonious} & Numeric equality with the complete list of canonical satisfying valuations \\
+\texttt{Sharing.tower\_sub}, \texttt{Sharing.subset\_sub}, \texttt{Sharing.value\_sub\_allowed} & Tower incomparability and exact subset-domain comparisons \\
+\texttt{Sharing.target\_paths}, \texttt{Sharing.source\_tuple\_match} & Target tuple paths and pattern-chain matching \\
+\texttt{Sharing.hitting\_reduction} & Exact semantic Hitting Set reduction \\
+\texttt{Certificates.}\allowbreak\texttt{checked\_flags\_iff} & Accepted row sets with freely chosen genuine witnesses \\
+\texttt{SetCoverShape.checked\_budget\_iff} & Exact Set Cover row budget under an abstract gadget path shape \\
+\texttt{SetConstruction.}\allowbreak\texttt{checked\_budget\_complete}, \texttt{SetConstruction.}\allowbreak\texttt{guaranteed\_negative} & Concrete Set Cover graph, exact budget, and guaranteed non-subtyping \\
+\texttt{VertexConstruction.}\allowbreak\texttt{fixed\_witness\_complete} & Concrete Vertex Cover graph and exact fixed-witness row budget \\
+\texttt{SetConstruction.}\allowbreak\texttt{atomic\_codomain}, \texttt{SetConstruction.path\_bound} & Concrete Set Cover graph is in the one-atom atomic-codomain fragment and all paths have length at most one \\
+\texttt{VertexConstruction.}\allowbreak\texttt{path\_bound}, \texttt{VertexConstruction.}\allowbreak\texttt{atom\_label}, \texttt{VertexConstruction.no\_top} & Concrete Vertex Cover graph uses one atom, no universal type, and paths of length at most two \\
+\texttt{FixedClosure.requires\_decreases}, \texttt{FixedClosure.}\allowbreak\texttt{least\_fixed\_witness\_table} & Forced-row rank descent and least valid length-one fixed-witness subtable \\
+\texttt{PathCounts.count\_eq}, \texttt{PathCounts.count\_pos\_iff} & Arithmetic DAG recurrence counts all matching routes; positive count iff Boolean matcher succeeds \\
+\texttt{PathCounts.vanish\_sum\_zero\_iff}, \texttt{PathCounts.falling\_sum\_zero} & Moment-polynomial tests for positive counts and bounded ambiguity \\
+\texttt{LengthPaths.sub\_iff\_lengths} & Atomic-domain one-atom subtyping iff reverse inclusion of lengths \\
+\texttt{LengthPaths.marked\_lengths}, \texttt{LengthPaths.order\_reduction} & Exact marked-line length set and precedence reduction \\
+\texttt{MinCost.optimum\_exact} & Exact attainable minimum cost for a local Boolean formula with independent child-blocking costs \\
 \bottomrule
-\end{tabular}
-\end{center}
+\end{longtable}
+}
 
 The compact reduction in Lean emits a topologically ordered
 list of instructions, each producing one new node and referring
@@ -1014,6 +1680,66 @@ strict descent of the light-depth budget on light edges, and checks
 the monotone transfer composition law. The component-pair construction,
 heavy-child budget bound and circuit uniformity remain paper arguments.
 
+The counting development checks the semantic counting recurrence,
+including path occurrences in unfolded trees, and verifies that
+a prescribed unmatched path can serve as the negative table's
+root witness. The occurrence-indexed CNF adapter accepts arbitrary
+natural-number variable names and uses all ordered occurrence
+pairs, with a sentinel-only dummy pattern when a pair is inactive.
+This differs from the sparse first-occurrence optimization in
+Section~\ref{sec:counting} only by redundant patterns and a
+polynomial factor. In the namespace \texttt{OccurrenceCNF},
+the theorems \texttt{patterns\_wf}, \texttt{unsat\_reduction},
+and \texttt{satisfyingValuations\_spec}
+establish well-formedness, correctness of the unsatisfiability
+reduction, and the exact specification of the enumerated canonical
+valuations; \texttt{satisfyingValuations\_nodup}
+verifies that they are not counted twice. These semantic
+results underpin the counting-class bounds; the machine-class
+corollaries remain paper arguments.
+
+The Hitting Set development proves tower and subset-label
+comparisons and the equivalence between the tuple-cover property
+and the subtype judgment. The formal semantic target uses a
+duplicated first branch to seed a nonempty intersection; the
+absence of $\omega$ is unchanged and repeated branches do not
+affect coverage. The join-count bound in the paper uses the
+nonduplicated construction. The certificate optimization
+development relates accepted tables to selected row sets,
+proves the exact Set Cover budget under its gadget path-shape
+hypotheses, and constructs concrete topologically ordered graphs
+for the Set Cover and Vertex Cover reductions, with their exact
+row-budget equivalences. With $m$ candidate sets and $r$ universe
+elements, the formal Set Cover construction has
+$m+3+(m+1)r+2r$ nodes and is guaranteed negative. The formal
+Vertex Cover graph has $m+3+3|E|$ nodes for $m$ vertices and
+edge set $E$, and comes with an accepted fixed-witness table.
+Their one-atom, $\omega$-free and bounded-path restrictions are
+verified for all vertices. The Set Cover construction uses
+distinct element nodes even when incidence lists coincide; the
+incidence-deduplication argument in the paper accounts for
+maximal syntactic sharing. The fixed-witness closure development verifies strict rank descent
+and that for saved witnesses of length at most one the closure
+is the least valid selected row set. Machine-level encoding,
+NP-completeness and the resource complexity of closure are
+paper arguments. For the explicit-tree optimization, the theorem
+\texttt{MinCost.optimum\_exact} proves soundness and minimality
+of the local min-cost recurrence with independent blocking costs.
+The component-pair disjointness argument and the polynomial
+resource bound of the full dynamic program are established
+in the paper.
+
+The matching-count development verifies an arithmetic version
+of the single-path matching recurrence and its agreement with
+Boolean matching. It also proves the two falling/vanishing
+polynomial identities used to test the ambiguity bound and to
+detect unmatched routes. The tensor-power tabulation of moments,
+its polynomial resource analysis, and the parity span procedure
+remain paper arguments. The length-path development verifies
+the semantic one-atom characterization and the exact precedence
+reduction on marked line ranks; the pointer-encoding transducer
+and space/circuit bounds are proved in the paper.
+
 The code's \texttt{matchB} is a recursive presentation of
 the reachability recurrence, not an assertion that the
 unmemoized function runs in polynomial time.
@@ -1026,7 +1752,7 @@ are the standard machine-model arguments of Section~\ref{sec:upper}.
 To replay the core mathematics and inspect its assumptions:
 \begin{lstlisting}
 lean --version
-lean BCD.lean
+lake build
 \end{lstlisting}
 The source prints the axiom dependencies of the main claims.
 They contain only standard Lean logical axioms
@@ -1036,7 +1762,7 @@ proofs. The complexity-class conclusion follows from
 these mathematical statements, polynomial-time verification and encoding bounds, and
 the standard completeness of UNSAT. We do not formalize a
 Turing machine library or assert a kernel-checked theorem named
-\texttt{coNP\_complete}. The parallel circuit construction, uniformity, and complexity-class bounds are paper proofs; the exact complexity of the explicit-tree problem remains open.
+\texttt{coNP\_complete}. The parallel circuit construction, uniformity, and complexity-class bounds are paper proofs; the exact complexity of the explicit-tree problem remains open. The counting-class, minimum-row optimization, parameterized, space-complexity and ambiguity bounds use the mathematical arguments above; machine-level complexity formalization is outside the artifact.
 
 \section{Consequences and questions}
 Expanding a shared type into an explicit tree before applying a
@@ -1048,19 +1774,14 @@ This is a decision lower bound, not an unconditional exponential-time
 lower bound. It is independent of whether
 a solver produces a large materialized type or counterexample.
 
-Several narrower questions remain useful. Can the amount of sharing be
-parameterized to obtain a fixed-parameter algorithm, beyond the
-tractable fragments established here? Can
-the negative certificate checker be implemented with compact,
-lazy memoization that gives good behaviour on realistic
-compiler workloads? What is the exact complexity of the
+The excess-incoming-edge parameter gives fixed-parameter tractability, whereas counting joins alone gives a W[2]-hardness barrier. Minimum-row negative tables reveal another distinction: for explicit trees there is an exact polynomial optimization, but on DAGs certificate minimization is NP-hard even when subtyping itself is polynomial. How can these structural algorithms and lazy certificate extraction be combined in practical implementations? What is the exact complexity of the
 ordinary explicit-tree BCD decision problem?
 In particular, can the gap between $\mathsf{NC}^1$ hardness and
 $\mathsf{AC}^1$ membership for explicit trees be closed? The main negative
 certificate proof cannot resolve this gap, as the all-free shared type
 expands to exponentially many tree occurrences.
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 \bibitem{bcd}
 H. Barendregt, M. Coppo, and M. Dezani-Ciancaglini.
 A filter lambda model and the completeness of type assignment.
@@ -1080,12 +1801,6 @@ In \emph{Models, Mindsets, Meta: The What, the How, and the Why Not?},
 LNCS 11200, pp.~356--371, Springer, 2019.
 \href{https://doi.org/10.1007/978-3-030-22348-9_21}{doi:10.1007/978-3-030-22348-9\_21}.
 
-\bibitem{balun}
-J. Balun and T. Masopust.
-On Opacity Verification for Discrete-Event Systems.
-\emph{IFAC-PapersOnLine}, 53(2), 2075--2080, 2020.
-\href{https://doi.org/10.1016/j.ifacol.2020.12.2524}{doi:10.1016/j.ifacol.2020.12.2524}.
-
 \bibitem{laurent}
 O. Laurent. The Logic of Intersection Subtyping.
 \emph{LICS 2026}, LIPIcs 380, Article 62.
@@ -1095,6 +1810,7 @@ O. Laurent. The Logic of Intersection Subtyping.
 M. R. Garey and D. S. Johnson.
 \emph{Computers and Intractability: A Guide to the Theory of NP-Completeness}.
 W. H. Freeman, 1979.
+
 \bibitem{goldschlager}
 L. M. Goldschlager.
 The monotone and planar circuit value problems are log space complete for P.
@@ -1106,5 +1822,54 @@ S. R. Buss, S. A. Cook, A. Gupta, and V. Ramachandran.
 An Optimal Parallel Algorithm for Formula Evaluation.
 \emph{SIAM Journal on Computing}, 21(4), 755--780, 1992.
 \href{https://doi.org/10.1137/0221046}{doi:10.1137/0221046}.
+
+\bibitem{valiant}
+L. G. Valiant. The complexity of enumeration and reliability problems.
+\emph{SIAM Journal on Computing}, 8(3), 410--421, 1979.
+
+\bibitem{karp}
+R. M. Karp. Reducibility among combinatorial problems.
+In \emph{Complexity of Computer Computations}, pp.~85--103, 1972.
+
+\bibitem{immerman}
+N. Immerman. Nondeterministic space is closed under complementation.
+\emph{SIAM Journal on Computing}, 17(5), 935--938, 1988.
+
+\bibitem{szelepcsenyi}
+R. Szelepcs\'enyi. The method of forced enumeration for nondeterministic automata.
+\emph{Acta Informatica}, 26, 279--284, 1988.
+
+\bibitem{etessami}
+K. Etessami. Counting quantifiers, successor relations, and logarithmic space.
+\emph{Journal of Computer and System Sciences}, 54(3), 400--411, 1997.
+\href{https://doi.org/10.1006/jcss.1997.1485}{doi:10.1006/jcss.1997.1485}.
+
+\bibitem{ggl}
+M. Ganardi, S. G\"oller, and M. Lohrey.
+The complexity of bisimulation and simulation on finite systems.
+\emph{Logical Methods in Computer Science}, 14(4), article 5, 2018.
+\href{https://lmcs.episciences.org/4922/pdf}{Open-access paper}.
+
+\bibitem{downeyfellows}
+R. G. Downey and M. R. Fellows. \emph{Parameterized Complexity}.
+Springer, 1999.
+
+\bibitem{stearns}
+R. E. Stearns and H. B. Hunt III.
+On the equivalence and containment problems for unambiguous regular
+expressions, regular grammars and finite automata.
+\emph{SIAM Journal on Computing}, 14(3), 598--611, 1985.
+\href{https://doi.org/10.1137/0214044}{doi:10.1137/0214044}.
+
+\bibitem{chohuynh}
+S. Cho and D. T. Huynh.
+The parallel complexity of finite-state automata problems.
+\emph{Information and Computation}, 97(1), 1--22, 1992.
+
+\bibitem{balun}
+J. Balun and T. Masopust.
+On Opacity Verification for Discrete-Event Systems.
+\emph{IFAC-PapersOnLine}, 53(2), 2075--2080, 2020.
+\href{https://doi.org/10.1016/j.ifacol.2020.12.2524}{doi:10.1016/j.ifacol.2020.12.2524}.
 \end{thebibliography}
 \end{document}

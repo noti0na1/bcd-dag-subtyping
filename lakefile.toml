@@ -1,6 +1,21 @@
 name = "bcd-dag-subtyping"
-version = "0.1.0"
-defaultTargets = ["BCD"]
+version = "0.2.0"
+defaultTargets = ["BCD", "Counting", "Certificates", "Sharing", "PathCounts", "LengthPaths"]
 
 [[lean_lib]]
 name = "BCD"
+
+[[lean_lib]]
+name = "Counting"
+
+[[lean_lib]]
+name = "Certificates"
+
+[[lean_lib]]
+name = "Sharing"
+
+[[lean_lib]]
+name = "PathCounts"
+
+[[lean_lib]]
+name = "LengthPaths"
